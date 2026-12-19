@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0c">
+<title>Urbex Index</title>
+<meta name="description" content="Map of abandoned places, ruins and bunkers, from OpenStreetMap and Wikidata open data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Big+Shoulders+Stencil:wght@900&family=Inter+Tight:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="nl-toner" x="-5%" y="-25%" width="110%" height="150%"><feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale=".9" xChannelSelector="R" yChannelSelector="G" result="r"/><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="3" result="g"/><feColorMatrix in="g" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -9 7.6" result="s"/><feComposite in="r" in2="s" operator="in"/></filter>
+  <filter id="nl-edge" x="-3%" y="-10%" width="106%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".09 .5" numOctaves="2" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs></svg>
+
+<header class="top">
+  <div class="brand">Urbex Index<small>OSM + Wikidata</small></div>
+  <nav class="mode" aria-label="Section"><a href="./">Caves</a><a href="urbex.html" aria-current="page">Urbex</a></nav>
+  <div class="search">
+    <input id="q" type="search" placeholder="Place or site name" autocomplete="off" aria-label="Search a place or a site">
+    <div id="results" hidden></div>
+  </div>
+  <button class="tbtn" id="me" title="Go to my position">◎<span class="long"> Near me</span></button>
+  <button class="tbtn" id="rand" title="Open a random site in view">?<span class="long"> Random</span></button>
+</header>
+
+<div class="app">
+  <aside class="panel" id="panel">
+    <button class="handle lab" id="handle" aria-label="Resize the list"></button>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-t="list"><i>01</i>Explore</button>
+      <button role="tab" aria-selected="false" data-t="photo"><i>02</i>Photos</button>
+      <button role="tab" aria-selected="false" data-t="fav"><i>03</i>Saved <span id="favN"></span></button>
+      <button class="help" id="helpBtn" aria-label="How it works">?</button>
+    </div>
+
+    <section class="pane" id="p-list">
+      <div class="ctl">
+        <div class="chips" id="cats"></div>
+        <div class="row2">
+          <label class="lab mut">Sort
+            <select class="sel" id="sort">
+              <option value="score">Best documented</option>
+              <option value="me" id="meOpt" disabled>Closest to me</option>
+              <option value="dist">Closest to map center</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+          <button class="chip" id="advBtn" aria-expanded="false">Filters <span id="advN"></span></button>
+        </div>
+        <div class="adv" id="adv" hidden>
+          <label style="grid-column:span 2">Text<input id="fTxt" type="text" placeholder="Name, type, operator"></label>
+          <label class="ck"><input type="checkbox" id="fNamed" checked> Named sites only</label>
+          <label class="ck"><input type="checkbox" id="fPhoto"> With photo only</label>
+          <label class="ck"><input type="checkbox" id="fHide"> Hide sites I have done</label>
+          <button class="chip" id="reset" style="grid-column:span 2">Reset filters</button>
+        </div>
+      </div>
+      <div class="count lab"><span id="stat">Move the map</span><span class="mut" id="rate"></span></div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <section class="pane" id="p-photo" hidden>
+      <div class="ph">
+        <h2>Sites with a photo</h2>
+        <p class="soft" style="margin:0">Photos already linked to the sites in view (Wikidata, OpenStreetMap).</p>
+        <div class="lab mut" id="gcInfo"></div>
+      </div>
+      <div class="gal" id="gcGal"></div>
+      <div class="ph">
+        <h2>Wikimedia Commons</h2>
+        <p class="soft" style="margin:0">Geotagged photos of abandoned places around the map center.</p>
+        <button class="nl-btn nl-btn--block" id="cmLoad"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Search Commons</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <div class="lab mut" id="cmInfo"></div>
+      </div>
+      <div class="gal" id="cmGal"></div>
+    </section>
+
+    <section class="pane" id="p-fav" hidden>
+      <div class="ctl">
+        <div class="chips" id="favFilter">
+          <button class="chip" data-f="all" aria-pressed="true">All</button>
+          <button class="chip" data-f="todo" aria-pressed="false">To do</button>
+          <button class="chip" data-f="done" aria-pressed="false">Done</button>
+        </div>
+        <button class="nl-btn nl-btn--block" id="gpxAll"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Export GPX</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <div class="links" style="margin:0"><button id="jsonCopy">Copy backup</button><button id="jsonLoad">Restore backup</button></div>
+        <textarea id="jsonBox" rows="3" placeholder="Paste a backup, then press Restore again" hidden style="width:100%;background:var(--card);border:1px solid var(--line-c);color:var(--ink);padding:8px;font:14px var(--mono)"></textarea>
+      </div>
+      <div class="list" id="favList"></div>
+    </section>
+  </aside>
+
+  <div id="map">
+    <div class="hud tl"><div class="hudbox lab" id="hudCount">Loading</div></div>
+    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:8px;height:8px"></i>Site</span><span><i style="width:14px;height:14px"></i>Photo or Wikipedia</span><span><i class="me" style="width:12px;height:12px"></i>You</span></div></div>
+    <div id="zoomMsg" hidden><b>Zoom in</b><span class="lab mut">Sites load at city scale</span></div>
+  </div>
+</div>
+
+<article id="det" aria-label="Site sheet"></article>
+
+<div id="lb" role="dialog" aria-modal="true" aria-label="Photo">
+  <div class="lbt"><span class="lab mut" id="lbN"></span><button class="lab" id="lbClose">Close ✕</button></div>
+  <div class="stage"><img id="lbImg" alt=""></div>
+  <div class="lbn"><button class="lab" id="lbPrev">← Prev</button><div class="cap" id="lbCap"></div><button class="lab" id="lbNext">Next →</button></div>
+</div>
+
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT">
+  <div class="box">
+    <div class="bt"><span class="lab" id="helpT">How it works</span><button class="lab" id="helpX">Close ✕</button></div>
+    <ol>
+      <li><span class="st">01</span><div><b>Find</b><p>Move the map or search a place. Sites load at city scale: abandoned buildings, ruins, bunkers, closed stations, mines, brownfields.</p></div></li>
+      <li><span class="st">02</span><div><b>Filter</b><p>Pick a type (military, hospital, industrial, railway). Filters hide unnamed sites by default.</p></div></li>
+      <li><span class="st">03</span><div><b>Read</b><p>Tap a site: type, dates, status, history from Wikipedia, photos and every OpenStreetMap tag.</p></div></li>
+      <li><span class="st">04</span><div><b>Save</b><p>Mark sites To do or Done, add a note, export them as GPX.</p></div></li>
+    </ol>
+    <p class="fine">Data: OpenStreetMap (ODbL), Wikidata, Wikipedia and Wikimedia Commons, live. A listed site is not an invitation: most are private property, some are dangerous (asbestos, floors, shafts). Never force an entry, take nothing, leave nothing.</p>
+    <div class="go"><button class="nl-btn nl-btn--main nl-btn--block" id="helpGo"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Start exploring</span><span class="nl-btn__ar"><i>→</i></span></button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="urbex.js"></script>
+</body>
+</html>

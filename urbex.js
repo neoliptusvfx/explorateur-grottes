@@ -1,0 +1,512 @@
+/* Urbex Index · abandoned places from OpenStreetMap (Overpass) + Wikidata, photos from Wikimedia */
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
+};
+const mobile = () => matchMedia('(max-width:820px)').matches;
+const km = (a, b) => { const t = Math.PI/180, dl = (b.lat-a.lat)*t, dn = (b.lng-a.lng)*t;
+  const x = Math.sin(dl/2)**2 + Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2; return 12742*Math.asin(Math.sqrt(x)); };
+const kmTxt = d => (d < 1 ? Math.round(d * 1000) + ' m' : (d < 10 ? d.toFixed(1) : Math.round(d)) + ' km') + ' away';
+
+// ---------- Map ----------
+const ign = l => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${l}&STYLE=normal&FORMAT=${l.includes('ORTHO')?'image/jpeg':'image/png'}&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+const topoUrl = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
+const base = {
+  'Topo': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:''}),
+  'Streets': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap', mode:''}),
+  'IGN map': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'IGN aerial': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'Satellite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri', mode:''}),
+  'Night IGN': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
+};
+const view = store.get('ux-view', {c:[45.19, 5.72], z:13});
+const layerName = store.get('ux-layer', 'Streets');
+const coarse = matchMedia('(pointer:coarse)').matches;
+const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Streets']]});
+const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
+setMode(base[layerName] || base['Streets']);
+map.on('baselayerchange', e => { setMode(e.layer); store.set('ux-layer', e.name); });
+L.control.layers(base, null, {position:'topright'}).addTo(map);
+L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let current = null;
+
+const all = new Map();
+let favs = store.get('ux-fav', {});
+const imgCache = store.get('ux-img', {});
+const saveImg = () => { const k = Object.keys(imgCache); if (k.length > 1500) k.slice(0, 500).forEach(x => delete imgCache[x]); store.set('ux-img', imgCache); };
+
+// ---------- Categories ----------
+const CATS = [
+  ['military', 'Military', /military|bunker|blockhaus|historic=fort|=battery|=barracks|casemate/],
+  ['hospital', 'Hospital', /hospital|clinic|sanatorium|nursing_home|preventorium|asylum|psychiatr/],
+  ['religious', 'Religious', /place_of_worship|church|chapel|monastery|convent|cathedral|abbey|religion=/],
+  ['school', 'School', /school|college|university|kindergarten/],
+  ['railway', 'Railway', /railway|station|=train|tunnel/],
+  ['mine', 'Mine', /adit|mineshaft|=mine|quarry|mining/],
+  ['castle', 'Castle', /castle|chateau|château|manor|=fort|tower/],
+  ['leisure', 'Leisure', /hotel|tourism|cinema|theatre|swimming|casino|restaurant|=bar|=pub|=cafe|leisure|ski|attraction|camp_site/],
+  ['industrial', 'Industrial', /industrial|factory|works|=mill|watermill|power|plant|brownfield|man_made|warehouse|depot|silo|kiln|hydro|dam/],
+  ['house', 'House', /house|residential|farm|barn|apartments|villa|detached|cabin|hut|shed|building=yes|village|ghost town/],
+  ['ruins', 'Ruins', /ruin/],
+];
+const catOf = s => (CATS.find(c => c[2].test(s)) || ['other', 'Other'])[0];
+const catName = k => (CATS.find(c => c[0] === k) || [, 'Other'])[1];
+
+// ---------- Data: OpenStreetMap ----------
+const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+const QPARTS = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:building"]', '["disused:building"]', '["building"]["abandoned"="yes"]', '["building"]["disused"="yes"]',
+  '["abandoned:amenity"]', '["disused:amenity"~"^(hospital|clinic|school|college|university|prison|place_of_worship|theatre|cinema|sanatorium|nursing_home|swimming_pool|townhall|courthouse|casino|fire_station|monastery)$"]',
+  '["abandoned:man_made"]', '["abandoned:tourism"]', '["disused:tourism"]', '["abandoned:landuse"]', '["landuse"="brownfield"]',
+  '["abandoned:railway"="station"]', '["disused:railway"="station"]', '["military"="bunker"]', '["building"="bunker"]', '["man_made"~"^(adit|mineshaft)$"]',
+  '["abandoned:military"]', '["disused:military"]'];
+const SKIP = /^(name|source|note|fixme|check_date|survey|wikipedia|wikidata|image|wikimedia_commons|addr:|ref:|start_date|end_date|description|website|url|heritage|alt_name|old_name|contact)/;
+async function overpass(b, signal){
+  const bb = `${b.getSouth().toFixed(5)},${b.getWest().toFixed(5)},${b.getNorth().toFixed(5)},${b.getEast().toFixed(5)}`;
+  const q = `[out:json][timeout:30][bbox:${bb}];(${QPARTS.map(p => `nwr${p};`).join('')});out center tags 2500;`;
+  let err;
+  for (const u of OVERPASS){
+    try{
+      const r = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal});
+      if (!r.ok) throw new Error('OSM ' + r.status);
+      const j = await r.json();
+      return j.elements || [];
+    }catch(e){ if (e.name === 'AbortError') throw e; err = e; }
+  }
+  throw err || new Error('OpenStreetMap is not answering');
+}
+const statusOf = t => t.historic === 'ruins' || t.building === 'ruins' || t.ruins === 'yes' ? 'Ruins'
+  : Object.keys(t).some(k => k.startsWith('abandoned')) || t.abandoned === 'yes' ? 'Abandoned'
+  : Object.keys(t).some(k => k.startsWith('disused')) || t.disused === 'yes' ? 'Disused'
+  : t.landuse === 'brownfield' ? 'Brownfield' : t.military === 'bunker' || t.building === 'bunker' ? 'Bunker' : '';
+function fromOsm(el){
+  const t = el.tags || {}, lat = el.lat ?? el.center?.lat, lng = el.lon ?? el.center?.lon;
+  if (lat == null) return null;
+  const sig = Object.entries(t).filter(([k]) => !SKIP.test(k)).map(([k, v]) => k + '=' + v).join(' ').toLowerCase();
+  const name = t.name || t['abandoned:name'] || t['disused:name'] || t.old_name || '';
+  const file = /^File:/i.test(t.wikimedia_commons || '') ? t.wikimedia_commons.replace(/^File:/i, '') : '';
+  return {id: el.type[0] + el.id, osm: el.type + '/' + el.id, name, lat, lng, tags:t, cat: catOf(sig + ' ' + name.toLowerCase()), status: statusOf(t),
+    qid: /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : '', wp: t.wikipedia || '', file, src:'OSM'};
+}
+
+// ---------- Data: Wikidata ----------
+const WD = 'https://query.wikidata.org/sparql?format=json&query=';
+const wdBox = b => `SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerWest "Point(${b.getWest().toFixed(4)} ${b.getSouth().toFixed(4)})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerEast "Point(${b.getEast().toFixed(4)} ${b.getNorth().toFixed(4)})"^^geo:wktLiteral. }`;
+const STATES = {Q11639308:'Decommissioned', Q104664889:'Permanently closed', Q56557159:'Ruinous', Q896586:'Brownfield'};
+async function sparql(q){
+  const r = await fetch(WD + encodeURIComponent(q));
+  if (!r.ok) throw new Error('Wikidata ' + r.status);
+  return (await r.json()).results?.bindings || [];
+}
+const qidOf = u => u?.split('/').pop();
+const fileOf = u => u ? decodeURIComponent(u.split('/').pop()).replace(/_/g, ' ') : '';
+async function wikidataBox(b){
+  const rows = await sparql(`SELECT ?item ?itemLabel ?image ?cat ?coord ?state ?typeLabel ?article ?start ?end WHERE { ${wdBox(b)}
+    { ?item wdt:P5817 ?state. VALUES ?state {wd:Q11639308 wd:Q104664889 wd:Q56557159 wd:Q896586} } UNION { ?item wdt:P31 ?ty. VALUES ?ty {wd:Q109607 wd:Q74047} }
+    OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} OPTIONAL{?item wdt:P31 ?type}
+    OPTIONAL{?item wdt:P571 ?start} OPTIONAL{?item wdt:P576 ?end} OPTIONAL{?item wdt:P3999 ?end}
+    OPTIONAL{?article schema:about ?item; schema:isPartOf <https://fr.wikipedia.org/>}
+    SERVICE wikibase:label {bd:serviceParam wikibase:language "fr,en".} } LIMIT 800`);
+  const out = new Map();
+  for (const r of rows){
+    const qid = qidOf(r.item.value), pt = r.coord?.value.match(/Point\(([-\d.]+) ([-\d.]+)\)/);
+    if (!pt) continue;
+    const o = out.get(qid) || {id: qid, qid, name: r.itemLabel?.value || '', lat:+pt[2], lng:+pt[1], tags:{}, types:new Set(), src:'Wikidata'};
+    if (r.typeLabel) o.types.add(r.typeLabel.value);
+    if (r.image && !o.file) o.file = fileOf(r.image.value);
+    if (r.cat) o.ccat = r.cat.value;
+    if (r.state) o.status = STATES[qidOf(r.state.value)] || o.status;
+    if (r.article && !o.wp) o.wp = 'fr:' + decodeURIComponent(r.article.value.split('/wiki/')[1] || '').replace(/_/g, ' ');
+    if (r.start) o.start = r.start.value.slice(0, 4);
+    if (r.end) o.end = r.end.value.slice(0, 4);
+    out.set(qid, o);
+  }
+  return [...out.values()].map(o => { const ty = [...o.types].join(', ');
+    return {...o, type: ty, status: o.status || (/ruine|ruin/i.test(ty) ? 'Ruins' : 'Abandoned'), cat: catOf((ty + ' ' + o.name).toLowerCase()), name: /^Q\d+$/.test(o.name) ? '' : o.name}; });
+}
+
+// ---------- Loading ----------
+let loaded = null, timer, ctrl, loading = false;
+async function load(){
+  const b = map.getBounds(), c = map.getCenter();
+  const area = (b.getNorth()-b.getSouth())*111 * (b.getEast()-b.getWest())*111*Math.cos(c.lat*Math.PI/180);
+  store.set('ux-view', {c:[c.lat, c.lng], z:map.getZoom()});
+  if (area > 1500){ $('zoomMsg').hidden = false; render(); return; }
+  $('zoomMsg').hidden = true;
+  if (loaded && loaded.contains(b)){ render(); return; }
+  const q = b.pad(.25);
+  ctrl?.abort(); ctrl = new AbortController(); loading = true;
+  $('hudCount').textContent = 'Loading OpenStreetMap'; $('stat').textContent = 'Loading';
+  const t0 = Date.now(), tick = setInterval(() => { if (loading) $('hudCount').textContent = `Loading OpenStreetMap ${Math.round((Date.now()-t0)/1000)} s`; }, 1000);
+  const [osm, wd] = await Promise.allSettled([overpass(q, ctrl.signal), wikidataBox(q)]);
+  clearInterval(tick);
+  if (osm.reason?.name === 'AbortError') return;
+  loading = false;
+  const byQ = new Map();
+  if (osm.status === 'fulfilled') osm.value.map(fromOsm).filter(Boolean).forEach(o => { all.set(o.id, {...all.get(o.id), ...o}); if (o.qid) byQ.set(o.qid, o.id); });
+  if (wd.status === 'fulfilled') wd.value.forEach(w => {
+    const hit = byQ.get(w.qid) || [...all.values()].find(o => o.qid === w.qid && o.src === 'OSM')?.id;
+    if (hit){ const o = all.get(hit); all.set(hit, {...o, file: o.file || w.file, ccat: w.ccat, wp: o.wp || w.wp, type: w.type, start: w.start, end: w.end, name: o.name || w.name}); }
+    else all.set(w.id, w);
+  });
+  if (osm.status === 'fulfilled') loaded = q;
+  render();
+  if (osm.status === 'rejected') $('hudCount').textContent = 'OpenStreetMap busy. Move the map to retry';
+}
+map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(load, 500); });
+
+// ---------- Filters ----------
+let cat = 'all';
+function drawCats(rows){
+  const n = {}; rows.forEach(e => n[e.cat] = (n[e.cat] || 0) + 1);
+  const list = [['all', 'All', rows.length], ...CATS.map(c => [c[0], c[1], n[c[0]] || 0]), ['other', 'Other', n.other || 0]].filter(c => c[2] || c[0] === 'all' || c[0] === cat);
+  $('cats').innerHTML = list.map(([k, l, v]) => `<button class="chip" data-c="${k}" aria-pressed="${k === cat}">${l} <span class="mut">${v}</span></button>`).join('');
+}
+$('cats').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c){ cat = c.dataset.c; render(); } });
+const syncN = () => { const n = [$('fTxt').value].filter(Boolean).length + ['fPhoto','fHide'].filter(i => $(i).checked).length + !$('fNamed').checked; $('advN').textContent = n ? `(${n})` : ''; };
+$('advBtn').onclick = () => { const a = $('adv'); a.hidden = !a.hidden; $('advBtn').setAttribute('aria-expanded', !a.hidden); };
+$('reset').onclick = () => { $('fTxt').value = ''; $('fPhoto').checked = $('fHide').checked = false; $('fNamed').checked = true; cat = 'all'; syncN(); render(); };
+['fTxt','sort','fNamed','fPhoto','fHide'].forEach(i => $(i).addEventListener('input', () => { syncN(); render(); }));
+
+const thumbUrl = (file, w) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${w || 320}`;
+const pic = e => imgCache[e.id] || (e.file ? thumbUrl(e.file) : '');
+const score = e => (e.name ? 4 : 0) + (pic(e) ? 3 : 0) + (e.wp ? 3 : 0) + (e.qid ? 1 : 0) + (e.tags?.start_date || e.start ? 1 : 0) + (e.cat !== 'other' && e.cat !== 'house' ? 1 : 0);
+const label = e => e.name || (catName(e.cat) === 'Other' ? e.status || 'Unnamed site' : catName(e.cat) + (e.status && e.status !== catName(e.cat) ? ' · ' + e.status.toLowerCase() : ''));
+function inView(){
+  const b = map.getBounds(), named = $('fNamed').checked, photo = $('fPhoto').checked, hide = $('fHide').checked, txt = $('fTxt').value.trim().toLowerCase();
+  return [...all.values()].filter(e => b.contains([e.lat, e.lng]) && (!named || e.name || e.wp || e.file) && (!photo || pic(e)) && !(hide && favs[e.id]?.status === 'done')
+    && (!txt || `${e.name} ${e.type || ''} ${catName(e.cat)} ${e.tags?.operator || ''} ${Object.values(e.tags || {}).join(' ')}`.toLowerCase().includes(txt)));
+}
+function filtered(){
+  const c = map.getCenter(), s = $('sort').value;
+  const base = inView();
+  drawCats(base);
+  const out = base.filter(e => cat === 'all' || e.cat === cat);
+  out.forEach(e => { e.dist = km(c, e); if (me) e.fromMe = km(me, e); e.score = score(e); });
+  out.sort((a, b) => s === 'name' ? (a.name || '~').localeCompare(b.name || '~') : s === 'dist' ? a.dist - b.dist : s === 'me' ? (a.fromMe ?? 1e9) - (b.fromMe ?? 1e9) : b.score - a.score || a.dist - b.dist);
+  return out;
+}
+const row = (e, i) => `<button class="it" data-id="${esc(e.id)}">
+  <span class="th">${pic(e) ? `<img src="${esc(pic(e))}" alt="" loading="lazy">` : `<span>#${String(i + 1).padStart(3, '0')}</span>`}</span>
+  <span><b>${favs[e.id] ? (favs[e.id].status === 'done' ? '✓ ' : '+ ') : ''}${esc(label(e))}</b>
+  <span class="m">${esc([catName(e.cat), e.status, e.tags?.start_date || e.start].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(' · '))}${e.wp ? ' · Wikipedia' : ''}</span></span>
+  <span class="d">${me && e.fromMe != null ? kmTxt(e.fromMe).replace(' away', '') : ''}<small>${me ? 'from you' : ''}</small></span></button>`;
+
+function render(){
+  const rows = filtered();
+  layer.clearLayers();
+  [...rows].sort((a, b) => (a.id === current) - (b.id === current) || score(a) - score(b)).forEach(e => {
+    const f = favs[e.id], sel = current === e.id, big = !!(pic(e) || e.wp), r = big ? 8 : 5;
+    const m = L.circleMarker([e.lat, e.lng], sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
+      : f ? {radius: r + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
+      : {radius: r, color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity: big ? .95 : .6});
+    if (!coarse) m.bindTooltip(() => (pic(e) ? `<img src="${esc(pic(e))}" alt="">` : '') + `${esc(label(e))}<br><small>${esc(catName(e.cat).toUpperCase())}${e.status ? ' · ' + esc(e.status.toUpperCase()) : ''}</small>`, {direction:'top', offset:[0, -6]});
+    m.on('click', () => openDet(e.id));
+    m.addTo(layer);
+  });
+  const n = rows.length.toLocaleString('en-GB');
+  $('stat').textContent = `${n} sites`;
+  if (!loading) $('hudCount').textContent = `${n} sites in view`;
+  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(row).join('') + (rows.length > 300 ? '<p class="empty lab">First 300 shown. Zoom in or filter.</p>' : '')
+    : `<p class="empty">${loading ? 'Loading sites.' : 'No site here. Move the map, pick another type, or untick Named sites only in Filters.'}</p>`;
+  if (!$('p-photo').hidden) drawPhotos();
+}
+$('list').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(r.dataset.id, true); });
+
+// ---------- Detail ----------
+const btn = (id, n, t, main) => `<button class="nl-btn nl-btn--block${main ? ' nl-btn--main' : ''}" id="${id}"><span class="nl-btn__tx"></span><span class="nl-btn__n">${n}</span><span class="nl-btn__t">${t}</span><span class="nl-btn__ar"><i>→</i></span></button>`;
+const abtn = (href, n, t) => `<a class="nl-btn nl-btn--block" href="${esc(href)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">${n}</span><span class="nl-btn__t">${t}</span><span class="nl-btn__ar"><i>→</i></span></a>`;
+const ext = (href, t) => `<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`;
+const wpUrl = wp => { const m = wp.match(/^([a-z-]+):(.+)$/); return m ? `https://${m[1]}.wikipedia.org/wiki/${encodeURIComponent(m[2].replace(/ /g, '_'))}` : ''; };
+const yr = s => s ? String(s).replace(/^~?(\d{4}).*/, '$1') : '';
+
+function openDet(id, fly){
+  const e = all.get(id) || (favs[id] && {id, name:favs[id].name, lat:favs[id].lat, lng:favs[id].lng, cat:favs[id].cat || 'other', status:favs[id].status2 || '', tags:{}, src:''});
+  if (!e) return;
+  if (!all.has(id)) all.set(id, e);
+  current = id; render();
+  if (fly) map.flyTo([e.lat, e.lng], Math.max(map.getZoom(), 16), {duration:.6});
+  const box = $('det'), t = e.tags || {}, f = favs[id];
+  const ll = `${(+e.lat).toFixed(5)}, ${(+e.lng).toFixed(5)}`;
+  const stat = (l, v) => v ? `<div><span class="lab mut">${l}</span><b>${esc(v)}</b></div>` : '';
+  const kind = t['abandoned:amenity'] || t['disused:amenity'] || t['abandoned:building'] || t['disused:building'] || t['abandoned:man_made'] || t['abandoned:railway'] || t['disused:railway'] || t['abandoned:tourism'] || t['disused:tourism'] || t['abandoned:military'] || t.military || t.building || t.historic || e.type || '';
+  const tagRows = Object.entries(t).filter(([k]) => !/^(name|wikidata|wikipedia|image|wikimedia_commons)$/.test(k));
+  const haz = [/mine|adit|shaft/.test(kind + e.cat) && 'Shafts, unstable ground', /industrial|hospital|school/.test(e.cat) && 'Asbestos likely', e.status === 'Ruins' && 'Falling stones', /military/.test(e.cat) && 'Possible unexploded ordnance'].filter(Boolean);
+  const secs = [
+    ['about', 'History', [`<div id="wpSec"><p class="lab mut">${e.wp ? 'Loading Wikipedia' : 'No Wikipedia article linked.'}</p></div>`, t.description ? `<div class="card"><h3>OpenStreetMap note</h3><div class="body">${esc(t.description)}</div></div>` : '']],
+    ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Searching photos</p></div>']],
+    ['tags', 'Map data', tagRows.length ? [`<div class="scroll"><table class="rig"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${tagRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`] : []],
+    ['rules', 'Before you go', [`<div class="card"><div class="body">A site on this map is not an invitation. Most are private property or guarded. Never force an entry, take nothing, leave nothing, do not share exact spots of fragile places. Go with someone, tell a third person, bring a headlamp, gloves and a mask.</div></div>`]],
+  ].filter(s => s[2].length);
+  box.classList.add('on');
+  box.innerHTML = `
+  <div class="dbar"><button class="lab" id="xDet">← Map</button><span class="lab mut">${esc(e.osm ? 'OSM ' + e.osm : e.qid || '')}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Done' : '+ To do') : ''}</span></div>
+  <nav class="dnav lab">${secs.map(s => `<a href="#s-${s[0]}">${s[1]}</a>`).join('')}</nav>
+  <div class="hero">${pic(e) ? `<img src="${esc(e.file ? thumbUrl(e.file, 1280) : pic(e))}" alt="${esc(label(e))}" id="heroImg">` : '<span class="nl-placeholder">[ no photo ]</span>'}</div>
+  <div class="dh">
+    <div class="lab mut">${esc(catName(e.cat))}${e.status ? ' · ' + esc(e.status) : ''}</div>
+    <h1 style="${label(e).length > 28 ? 'font-size:clamp(32px,7vw,48px)' : ''}">${esc(label(e))}</h1>
+    <div class="lab soft" id="place">${esc([t['addr:city'], t['addr:street']].filter(Boolean).join(' · '))}</div>
+  </div>
+  <div class="stats">
+    ${stat('Type', String(kind).replace(/_/g, ' ') || catName(e.cat))}${stat('Status', e.status)}
+    ${stat('Built', yr(t.start_date || t.construction_date) || e.start)}${stat('Closed', yr(t.end_date || t['abandoned:date'] || t['disused:date']) || e.end)}
+    ${stat('Operator', t.operator || t['abandoned:operator'] || t['disused:operator'])}${stat('Heritage', t.heritage ? 'Listed' + (t['heritage:operator'] ? ' · ' + t['heritage:operator'] : '') : '')}
+    ${stat('Levels', t['building:levels'])}${stat('Source', e.src)}
+  </div>
+  <div class="haz lab">${haz.map(h => `<span class="w">${esc(h)}</span>`).join('')}${t.access && t.access !== 'yes' ? `<span class="w">Access ${esc(t.access)}</span>` : ''}<span>Private property likely</span></div>
+  <div class="acts">
+    ${btn('fTodo', '01', f?.status === 'todo' ? 'Saved · remove' : 'Save to do', !f)}
+    <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lng}`, '02', 'Route')}${btn('fDone', '03', f?.status === 'done' ? 'Undo' : 'Done')}</div>
+  </div>
+  <div class="links"><button id="cpy">Copy GPS ${esc(ll)}</button><button id="gpx1">GPX</button>
+    ${ext(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${e.lat},${e.lng}`, 'Street View')}
+    ${ext(`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}&basemap=satellite`, 'Satellite')}
+    ${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipedia') : ''}
+    ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + ' abandonné') + ' ' + (t['addr:city'] || '') + ' urbex')}`, 'Web')}</div>
+  ${f ? `<div class="note"><label class="lab mut" for="note">My note</label><textarea id="note" placeholder="Access, state, planned date">${esc(f.note || '')}</textarea></div>` : ''}
+  ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 1).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
+  <div style="height:96px"></div>`;
+  box.scrollTop = 0;
+  $('xDet').onclick = closeDet;
+  $('heroImg')?.addEventListener('error', ev => ev.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo unavailable ]'})));
+  $('fTodo').onclick = () => setFav(e, 'todo');
+  $('fDone').onclick = () => setFav(e, 'done');
+  $('cpy').onclick = ev => navigator.clipboard?.writeText(ll).then(() => ev.target.textContent = 'Copied', () => {});
+  $('gpx1').onclick = () => download(`${slug(label(e))}.gpx`, gpx([{id:e.id, name:label(e), lat:e.lat, lng:e.lng, cat:e.cat, note:f?.note}]));
+  $('note')?.addEventListener('input', ev => { favs[id].note = ev.target.value; store.set('ux-fav', favs); });
+  box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
+  if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
+  sheetInfo(e);
+}
+function closeDet(){ $('det').classList.remove('on'); current = null; render(); }
+
+// ---------- Photos ----------
+const strip = s => s ? String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+const CM = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo|coordinates&iiprop=url|extmetadata&iiextmetadatafilter=Artist|LicenseShortName&iiurlwidth=1000&';
+const cmCache = new Map();
+async function commons(params){
+  if (cmCache.has(params)) return cmCache.get(params);
+  const r = await fetch(CM + params).then(r => r.json());
+  const out = Object.values(r.query?.pages || {}).filter(p => p.imageinfo?.[0]?.thumburl && /\.(jpe?g|png|webp|tiff?)$/i.test(p.title)).map(p => {
+    const i = p.imageinfo[0], m = i.extmetadata || {};
+    return {src: i.thumburl, big: i.thumburl, page: i.descriptionurl, key: p.title.toLowerCase(), title: p.title.replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' '),
+      lat: p.coordinates?.[0]?.lat, lng: p.coordinates?.[0]?.lon, credit: ['Wikimedia Commons', strip(m.Artist?.value), m.LicenseShortName?.value].filter(Boolean).join(' · ')};
+  });
+  cmCache.set(params, out);
+  return out;
+}
+const urbexKw = /abandon|derelict|ruin|ruine|d[ée]saffect|friche|bunker|blockhaus|sanatori|disused|decay|lost.?place|urbex|d[ée]labr|vestige|ancien|old |former|closed|fermé|d[ée]serted|ghost|fantôme|squat|graffiti|usine|factory|mine|fort/i;
+function gal(el, list){
+  el.innerHTML = list.map((p, i) => `<figure data-i="${i}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
+  el.onclick = ev => { const f = ev.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); };
+}
+async function sheetInfo(e){
+  const id = e.id, t = e.tags || {};
+  // Wikidata details for OSM objects linked to an item (image, category, article)
+  if (e.qid && (!e.file || !e.wp || !e.ccat) && !e.wdDone){
+    try{
+      const r = (await sparql(`SELECT ?image ?cat ?article ?start ?end WHERE { VALUES ?item {wd:${e.qid}} OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} OPTIONAL{?item wdt:P571 ?start} OPTIONAL{?item wdt:P576 ?end} OPTIONAL{?article schema:about ?item; schema:isPartOf <https://fr.wikipedia.org/>} } LIMIT 5`))[0] || {};
+      Object.assign(e, {file: e.file || fileOf(r.image?.value), ccat: e.ccat || r.cat?.value, wp: e.wp || (r.article ? 'fr:' + decodeURIComponent(r.article.value.split('/wiki/')[1]).replace(/_/g, ' ') : ''), start: e.start || r.start?.value.slice(0, 4), end: e.end || r.end?.value.slice(0, 4), wdDone: true});
+    }catch(err){}
+  }
+  if (current !== id) return;
+  // Wikipedia summary
+  let wpImg = null;
+  if (e.wp){
+    const m = e.wp.match(/^([a-z-]+):(.+)$/);
+    try{
+      const s = await fetch(`https://${m[1]}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(m[2].replace(/ /g, '_'))}`).then(r => r.json());
+      if (current !== id) return;
+      $('wpSec').innerHTML = s.extract ? `<div class="card"><h3>${esc(s.title)}</h3><div class="meta">Wikipedia</div><div class="body">${esc(s.extract)}</div><div class="links" style="margin:8px 0 0">${ext(s.content_urls?.mobile?.page || wpUrl(e.wp), 'Read the article')}</div></div>` : '<p class="lab mut">Wikipedia article without summary.</p>';
+      if (s.originalimage) wpImg = {key: 'file:' + decodeURIComponent(s.originalimage.source.split('/').pop()).toLowerCase(), src: s.thumbnail?.source || s.originalimage.source, big: s.originalimage.source, page: s.content_urls?.desktop?.page, title: s.title, sub: 'Wikipedia', credit: 'Wikipedia'};
+    }catch(err){ $('wpSec').innerHTML = '<p class="lab mut">Wikipedia is not answering.</p>'; }
+  } else if ($('wpSec')) $('wpSec').innerHTML = '<p class="lab mut">No Wikipedia article linked. Try the Web link above.</p>';
+  // photos, grouped and deduped
+  const groups = [], seen = new Set();
+  const push = (title, items) => { const fresh = items.filter(p => p && !seen.has(p.key) && (seen.add(p.key), true)); if (fresh.length) groups.push([title, fresh]); draw(); };
+  const draw = () => {
+    if (current !== id) return;
+    const el = $('phSec'); if (!el) return;
+    const list = groups.flatMap(g => g[1]);
+    el.innerHTML = groups.map(([title, items]) => `<p class="lab mut" style="margin:12px 0 8px">${esc(title)} · ${items.length}</p><div class="gal">${items.map(p => `<figure data-i="${list.indexOf(p)}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('')}</div>`).join('')
+      + (pending ? '<p class="lab mut">Searching more</p>' : list.length ? '' : '<p class="empty">No photo found. Try Street View or Satellite above.</p>');
+    el.onclick = ev => { const f = ev.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); };
+    if (list.length && !imgCache[id] && !e.file){ imgCache[id] = list[0].src; saveImg(); }
+    const hero = $('det').querySelector('.hero');
+    if (list.length && hero.querySelector('.nl-placeholder')) hero.innerHTML = `<img src="${esc(list[0].big || list[0].src)}" alt="" id="heroImg">`;
+    const h = $('heroImg'); if (h) h.onclick = () => list.length && lightbox(list, 0);
+  };
+  let pending = 0;
+  const step = async fn => { pending++; try{ await fn(); }catch(err){} pending--; draw(); };
+  const own = [];
+  if (e.file) own.push('File:' + e.file);
+  if (/^File:/i.test(t.image || '')) own.push(t.image);
+  const name = e.name;
+  await Promise.all([
+    step(async () => {
+      const out = own.length ? await commons('titles=' + encodeURIComponent(own.join('|'))) : [];
+      if (wpImg) out.push(wpImg);
+      if (/^https:\/\/.+\.(jpe?g|png|webp)$/i.test(t.image || '')) out.push({key: t.image, src: t.image, big: t.image, page: t.image, title: label(e), sub: 'OpenStreetMap image', credit: 'OpenStreetMap contributor'});
+      push('Linked photos', out.map(p => ({...p, sub: p.sub || 'Wikidata / OSM'})));
+      const cats = [e.ccat, /^Category:/i.test(t.wikimedia_commons || '') && t.wikimedia_commons.replace(/^Category:/i, '')].filter(Boolean);
+      for (const c of [...new Set(cats)]) push('Commons category', (await commons(`generator=categorymembers&gcmtype=file&gcmlimit=80&gcmtitle=${encodeURIComponent('Category:' + c)}`)).map(p => ({...p, sub: 'Commons · ' + c})));
+    }),
+    step(async () => {
+      const [close, byName] = await Promise.all([
+        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${e.lat}|${e.lng}&ggsradius=150&ggslimit=50`),
+        name && name.length > 5 ? commons(`generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent('"' + name + '"')}`) : []
+      ]);
+      push('Commons · name match', byName.map(p => ({...p, sub: 'Commons · name match'})));
+      push('Commons · within 150 m', close.sort((a, b) => urbexKw.test(b.title) - urbexKw.test(a.title)).map(p => ({...p, sub: 'Commons · within 150 m'})));
+    })
+  ]);
+  draw();
+}
+let lbList = [], lbI = 0;
+function lightbox(list, i){ lbList = list; lbI = i; showLb(); $('lb').classList.add('on'); $('lbClose').focus(); }
+function showLb(){
+  const p = lbList[lbI];
+  $('lbImg').src = p.big || p.src; $('lbImg').alt = p.title;
+  $('lbN').textContent = `${String(lbI + 1).padStart(2, '0')} / ${String(lbList.length).padStart(2, '0')}`;
+  $('lbCap').innerHTML = `<b>${esc(p.title)}</b>${esc(p.credit || '')}${p.page ? ` · <a href="${esc(p.page)}" target="_blank" rel="noopener">source</a>` : ''}${p.id && p.id !== current ? ` · <a href="#" id="lbOpen">open site</a>` : ''}`;
+  $('lbOpen')?.addEventListener('click', ev => { ev.preventDefault(); lbClose(); openDet(p.id, true); });
+  $('lbPrev').disabled = $('lbNext').disabled = lbList.length < 2;
+}
+const lbMove = s => { lbI = (lbI + s + lbList.length) % lbList.length; showLb(); };
+const lbClose = () => $('lb').classList.remove('on');
+$('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1); $('lbClose').onclick = lbClose;
+
+function drawPhotos(){
+  const rows = inView().filter(e => pic(e));
+  $('gcInfo').textContent = `${rows.length} sites with a photo in view`;
+  gal($('gcGal'), rows.slice(0, 200).map(e => ({id:e.id, src:pic(e), big: e.file ? thumbUrl(e.file, 1280) : pic(e), page: e.file ? `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(e.file)}` : '', title:label(e), sub:[catName(e.cat), e.status].filter(Boolean).join(' · '), credit:'Wikimedia Commons'})));
+}
+function nearest(lat, lng, max){
+  let best = null, bd = max;
+  for (const e of all.values()){ const d = km({lat, lng}, e); if (d < bd){ bd = d; best = e; } }
+  return best;
+}
+async function loadCmZone(){
+  const c = map.getCenter(), r = Math.min(10000, Math.round(map.distance(c, map.getBounds().getNorthEast())));
+  const b = $('cmLoad'); b.setAttribute('aria-busy', 'true');
+  try{
+    const geo = await commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`);
+    const out = geo.filter(p => urbexKw.test(p.title)).map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .15) : null; return {...p, id:n?.id, sub: n ? 'near ' + label(n) : 'not on the map'}; });
+    $('cmInfo').textContent = out.length ? `${out.length} photos of abandoned places around (from ${geo.length} geotagged)` : 'No matching photo here. Try another area.';
+    gal($('cmGal'), out);
+  }catch(err){ $('cmInfo').textContent = 'Wikimedia Commons is not answering. Retry later.'; }
+  b.removeAttribute('aria-busy');
+}
+$('cmLoad').onclick = loadCmZone;
+
+// ---------- Saved ----------
+let favF = 'all';
+function setFav(e, status){
+  const cur = favs[e.id];
+  if (cur?.status === status) delete favs[e.id];
+  else favs[e.id] = {id:e.id, name:label(e), lat:e.lat, lng:e.lng, cat:e.cat, status2:e.status, status, note:cur?.note || '', added:cur?.added || new Date().toISOString(), done: status === 'done' ? new Date().toLocaleDateString('en-GB') : null};
+  store.set('ux-fav', favs);
+  renderFav(); openDet(e.id);
+}
+function renderFav(){
+  const l = Object.values(favs);
+  $('favN').textContent = l.length ? `(${l.length})` : '';
+  const shown = l.filter(f => favF === 'all' || f.status === favF).sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
+  $('favList').innerHTML = shown.length ? shown.map((f, i) => { const e = all.get(f.id) || {id:f.id, name:f.name, cat:f.cat, status:f.status2, lat:f.lat, lng:f.lng};
+    return row({...e, start: f.done ? 'done ' + f.done : (f.note || '').slice(0, 40)}, i); }).join('')
+    : '<p class="empty">Nothing saved yet. Open a site and press Save.</p>';
+}
+$('favList').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(r.dataset.id, true); });
+$('favFilter').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; favF = c.dataset.f; document.querySelectorAll('#favFilter .chip').forEach(x => x.setAttribute('aria-pressed', x === c)); renderFav(); });
+const slug = s => s.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'site';
+const xml = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gpx = pts => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Urbex Index" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+  pts.map(p => `<wpt lat="${p.lat}" lon="${p.lng}"><name>${xml(p.name)}</name><desc>${xml([catName(p.cat), p.note || ''].filter(Boolean).join(' · '))}</desc>${/^[nwr]\d/.test(p.id) ? `<link href="https://www.openstreetmap.org/${({n:'node',w:'way',r:'relation'})[p.id[0]]}/${p.id.slice(1)}"><text>OpenStreetMap</text></link>` : ''}</wpt>`).join('\n') + '\n</gpx>';
+function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/gpx+xml'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+$('gpxAll').onclick = () => { const l = Object.values(favs).filter(f => favF === 'all' || f.status === favF); if (l.length) download('saved-urbex.gpx', gpx(l)); };
+$('jsonCopy').onclick = e => navigator.clipboard?.writeText(JSON.stringify(favs)).then(() => e.target.textContent = 'Backup copied', () => {});
+$('jsonLoad').onclick = () => { const b = $('jsonBox');
+  if (b.hidden){ b.hidden = false; b.focus(); return; }
+  try{ const o = JSON.parse(b.value); if (!o || typeof o !== 'object') throw 0; Object.assign(favs, o); store.set('ux-fav', favs); renderFav(); render(); b.value = ''; b.hidden = true; }
+  catch(e){ b.value = ''; b.placeholder = 'Unreadable backup. Paste it again.'; } };
+
+// ---------- Tabs, sheet, help ----------
+document.querySelectorAll('.tabs [data-t]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs [data-t]').forEach(x => x.setAttribute('aria-selected', x === b));
+  ['list', 'photo', 'fav'].forEach(t => $('p-' + t).hidden = t !== b.dataset.t);
+  if (b.dataset.t === 'photo') drawPhotos();
+  if (mobile() && sheet === 0) setSheet(1);
+});
+const sheets = ['148px', '46vh', 'calc(100% - 24px)'];
+let sheet = 1;
+function setSheet(i){ sheet = i; document.documentElement.style.setProperty('--sheet', sheets[i]); $('handle').setAttribute('aria-label', ['Show the list', 'Expand the list', 'Collapse the list'][i]); setTimeout(() => map.invalidateSize(), 320); }
+$('handle').onclick = () => setSheet((sheet + 1) % 3);
+let y0 = null;
+$('handle').addEventListener('touchstart', e => y0 = e.touches[0].clientY, {passive:true});
+$('handle').addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Math.abs(dy) > 30) setSheet(Math.max(0, Math.min(2, sheet + (dy < 0 ? 1 : -1)))); });
+setSheet(1);
+const help = on => { $('help').classList.toggle('on', on); if (on) $('helpGo').focus(); else store.set('ux-help', 1); };
+$('helpBtn').onclick = () => help(true);
+$('helpX').onclick = $('helpGo').onclick = () => help(false);
+if (!store.get('ux-help', 0)) help(true);
+addEventListener('keydown', e => {
+  if ($('lb').classList.contains('on')){ if (e.key === 'Escape') lbClose(); if (e.key === 'ArrowLeft') lbMove(-1); if (e.key === 'ArrowRight') lbMove(1); return; }
+  if (e.key === 'Escape'){ if ($('help').classList.contains('on')) help(false); else closeDet(); }
+});
+
+// ---------- Search ----------
+let sT;
+async function search(){
+  const q = $('q').value.trim(), box = $('results');
+  if (q.length < 2){ box.hidden = true; return; }
+  box.hidden = false; box.innerHTML = '<button class="lab mut" disabled>Searching</button>';
+  const ql = q.toLowerCase();
+  const local = [...all.values()].filter(e => e.name && e.name.toLowerCase().includes(ql)).slice(0, 8);
+  const places = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => []);
+  if ($('q').value.trim() !== q) return;
+  box.innerHTML = local.map(e => `<button data-id="${esc(e.id)}" data-ll="${e.lat},${e.lng}"><b>${esc(e.name)}</b><span class="lab">Site · ${esc(catName(e.cat))}${e.status ? ' · ' + esc(e.status) : ''}</span></button>`).join('')
+    + places.map(p => `<button data-ll="${+p.lat},${+p.lon}"><b>${esc(p.display_name.split(',').slice(0, 2).join(','))}</b><span class="lab">Place · ${esc(p.display_name.split(',').slice(2, 4).join(','))}</span></button>`).join('')
+    || '<button class="lab mut" disabled>Nothing found</button>';
+}
+$('q').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(search, 400); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter'){ clearTimeout(sT); search(); } if (e.key === 'Escape') $('results').hidden = true; });
+$('results').addEventListener('click', e => {
+  const r = e.target.closest('[data-ll]'); if (!r) return;
+  $('results').hidden = true; $('q').blur();
+  const [la, lo] = r.dataset.ll.split(',').map(Number);
+  if (r.dataset.id) openDet(r.dataset.id, true); else { closeDet(); map.flyTo([la, lo], 14, {duration:.6}); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('.search')) $('results').hidden = true; });
+$('rand').onclick = () => { const l = filtered().filter(e => e.name || pic(e)); if (l.length) openDet(l[Math.floor(Math.random() * l.length)].id, true); else $('hudCount').textContent = 'No site in view'; };
+
+// ---------- My position ----------
+let me = null, meDot = null, meAcc = null, watch = null, follow = false;
+function onPos(p){
+  me = {lat: p.coords.latitude, lng: p.coords.longitude};
+  const ll = [me.lat, me.lng];
+  if (!meDot){
+    meAcc = L.circle(ll, {radius: p.coords.accuracy, color:'#ececee', weight:1, fillColor:'#ececee', fillOpacity:.12, interactive:false}).addTo(map);
+    meDot = L.circleMarker(ll, {radius:8, color:'#050506', weight:3, fillColor:'#ececee', fillOpacity:1, interactive:false, pane:'markerPane'}).addTo(map);
+  } else { meDot.setLatLng(ll); meAcc.setLatLng(ll).setRadius(p.coords.accuracy); }
+  if (follow){ follow = false; closeDet(); map.flyTo(ll, Math.max(map.getZoom(), 14), {duration:.6}); }
+  $('meOpt').disabled = false;
+  if ($('sort').value === 'me') render();
+}
+function locate(fly){
+  if (!navigator.geolocation){ $('hudCount').textContent = 'Location not supported'; return; }
+  follow = fly;
+  if (me && fly){ follow = false; closeDet(); map.flyTo([me.lat, me.lng], Math.max(map.getZoom(), 14), {duration:.6}); }
+  if (watch == null) watch = navigator.geolocation.watchPosition(onPos, e => { $('hudCount').textContent = e.code === 1 ? 'Location blocked. Allow it in Settings' : 'Position unavailable'; watch = null; }, {enableHighAccuracy:true, maximumAge:15000});
+  store.set('gc-loc', 1);
+}
+$('me').onclick = () => locate(true);
+if (store.get('gc-loc', 0)) locate(false);
+
+window.urbexIndex = {open: openDet, all};
+renderFav();
+load();
+}

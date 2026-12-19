@@ -395,7 +395,7 @@ async function loadCmZone(){
     const bb = map.getBounds();
     const [geo, wd] = await Promise.all([
       commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`),
-      wikidata(`SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerWest "Point(${bb.getWest().toFixed(4)} ${bb.getSouth().toFixed(4)})"^^geo:wktLiteral; bd:serviceParam wikibase:cornerEast "Point(${bb.getEast().toFixed(4)} ${bb.getNorth().toFixed(4)})"^^geo:wktLiteral. }`, 400).catch(() => [])
+      wikidata(`SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerWest "Point(${bb.getWest().toFixed(4)} ${bb.getSouth().toFixed(4)})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerEast "Point(${bb.getEast().toFixed(4)} ${bb.getNorth().toFixed(4)})"^^geo:wktLiteral. }`, 400).catch(() => [])
     ]);
     const withImg = wd.filter(i => i.image);
     const wdImgs = [];
