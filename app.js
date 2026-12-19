@@ -30,18 +30,20 @@ async function getEntrance(id){
 const ign = l => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${l}&STYLE=normal&FORMAT=${l.includes('ORTHO')?'image/jpeg':'image/png'}&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
 const topoUrl = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
 const base = {
+  'Topo': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:''}),
+  'IGN map': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'IGN aerial': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'Satellite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri', mode:''}),
   'Night topo': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:'night'}),
   'Night IGN': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
-  'Aerial (mono)': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'), {maxZoom:19, attribution:'© IGN', mode:'mono'}),
-  'Satellite (mono)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri', mode:'mono'}),
-  'Topo (colour)': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:''})
 };
 const view = store.get('gc-view', {c:[45.38,5.82], z:11});
-const layerName = store.get('gc-layer', 'Night topo');
-const map = L.map('map', {preferCanvas:true, center:view.c, zoom:view.z, zoomControl:!mobile(), layers:[base[layerName] || base['Night topo']]});
+const layerName = store.get('gc-layer2', 'Topo');
+const coarse = matchMedia('(pointer:coarse)').matches;
+const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Topo']]});
 const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
-setMode(base[layerName] || base['Night topo']);
-map.on('baselayerchange', e => { setMode(e.layer); store.set('gc-layer', e.name); });
+setMode(base[layerName] || base['Topo']);
+map.on('baselayerchange', e => { setMode(e.layer); store.set('gc-layer2', e.name); });
 L.control.layers(base, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
@@ -54,7 +56,7 @@ const saveImg = () => store.set('gc-img', imgCache);
 
 const km = (a, b) => { const t = Math.PI/180, dl = (b.lat-a.lat)*t, dn = (b.lng-a.lng)*t;
   const x = Math.sin(dl/2)**2 + Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2; return 12742*Math.asin(Math.sqrt(x)); };
-const radius = d => !d ? 3 : d < 100 ? 4 : d < 300 ? 6 : d < 700 ? 8 : d < 1000 ? 10 : 12;
+const radius = d => !d ? 4 : d < 100 ? 5 : d < 300 ? 6 : d < 700 ? 8 : d < 1000 ? 10 : 12;
 const alpha = d => !d ? .35 : d < 100 ? .55 : d < 300 ? .7 : d < 700 ? .85 : 1;
 
 let timer, ctrl;
@@ -113,7 +115,8 @@ function filtered(){
   }
   if (net){ const seen = new Map(); for (const e of out){ const k = e.caveId || ('e'+e.id), p = seen.get(k); if (!p || (e.dataQuality||0) > (p.dataQuality||0)) seen.set(k, e); } out = [...seen.values()]; }
   const s = $('sort').value;
-  out.sort((a, b) => s === 'name' ? a.name.localeCompare(b.name) : s === 'dist' ? a.dist-b.dist : (b[s]||0)-(a[s]||0));
+  if (me) out.forEach(e => e.fromMe = km(me, {lat:e.latitude, lng:e.longitude}));
+  out.sort((a, b) => s === 'name' ? a.name.localeCompare(b.name) : s === 'dist' ? a.dist-b.dist : s === 'me' ? (a.fromMe ?? 1e9) - (b.fromMe ?? 1e9) : (b[s]||0)-(a[s]||0));
   return out;
 }
 
@@ -122,15 +125,18 @@ const row = (e, i) => `<button class="it" data-id="${e.id}">
   ${thumb(e.id, '#' + String(i + 1).padStart(3, '0'))}
   <span><b>${favs[e.id] ? (favs[e.id].status === 'done' ? '✓ ' : '+ ') : ''}${esc(e.name)}</b>
   <span class="m">${esc(e.city || '')}${e.caveName && e.caveName !== e.name ? ' · ' + esc(e.caveName) : ''}${e.aestheticism ? ' · ' + e.aestheticism + '/10' : ''}</span></span>
-  <span class="d">${e.depth ? '−' + fmt(e.depth) + ' m' : '–'}<small>${e.length ? fmt(e.length) + ' m long' : ''}</small></span></button>`;
+  <span class="d">${e.depth ? '−' + fmt(e.depth) + ' m' : '–'}<small>${e.fromMe != null && me ? (e.fromMe < 10 ? e.fromMe.toFixed(1) : Math.round(e.fromMe)) + ' km away' : e.length ? fmt(e.length) + ' m long' : ''}</small></span></button>`;
 
 function render(){
   const rows = filtered();
   layer.clearLayers();
-  rows.forEach(e => {
+  const ord = [...rows].sort((a, b) => (a.id === current) - (b.id === current) || (a.depth || 0) - (b.depth || 0));
+  ord.forEach(e => {
     const f = favs[e.id], sel = current === e.id;
-    const m = L.circleMarker([e.latitude, e.longitude], {radius: radius(e.depth), stroke: !!f || sel, color: sel ? '#ff2a2a' : '#ececee', weight: 2, fillColor: sel ? '#ff2a2a' : '#ececee', fillOpacity: sel ? 1 : alpha(e.depth)});
-    m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="">` : '') + `${esc(e.name)}<br><small>${e.depth ? '−' + fmt(e.depth) + ' M' : ''}${e.length ? ' · ' + fmt(e.length) + ' M LONG' : ''}</small>`, {direction:'top', offset:[0, -6]});
+    const m = L.circleMarker([e.latitude, e.longitude], sel ? {radius: radius(e.depth) + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
+      : f ? {radius: radius(e.depth) + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
+      : {radius: radius(e.depth), color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity:.55 + alpha(e.depth) * .4});
+    if (!coarse) m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="">` : '') + `${esc(e.name)}<br><small>${e.depth ? '−' + fmt(e.depth) + ' M' : ''}${e.length ? ' · ' + fmt(e.length) + ' M LONG' : ''}</small>`, {direction:'top', offset:[0, -6]});
     m.on('click', () => openDet(e.id));
     m.addTo(layer);
   });
@@ -291,29 +297,82 @@ const lbMove = s => { lbI = (lbI + s + lbList.length) % lbList.length; showLb();
 const lbClose = () => $('lb').classList.remove('on');
 $('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1); $('lbClose').onclick = lbClose;
 
+// Wikidata: caves (and subclasses) near a point or in a box, with their image and Commons category
+const WD = 'https://query.wikidata.org/sparql?format=json&query=';
+const wdCache = new Map();
+async function wikidata(where, limit){
+  const q = `SELECT ?item ?itemLabel ?image ?cat ?coord WHERE { ${where} ?item wdt:P31/wdt:P279* wd:Q35509. OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT ${limit}`;
+  if (wdCache.has(q)) return wdCache.get(q);
+  const r = await fetch(WD + encodeURIComponent(q)).then(r => r.json());
+  const out = (r.results?.bindings || []).map(b => {
+    const pt = b.coord?.value.match(/Point\(([-\d.]+) ([-\d.]+)\)/);
+    return {label: b.itemLabel?.value, image: b.image ? decodeURIComponent(b.image.value.split('/FilePath/')[1]) : null, cat: b.cat?.value, lng: pt ? +pt[1] : null, lat: pt ? +pt[2] : null};
+  });
+  wdCache.set(q, out);
+  return out;
+}
+const near = (lat, lng, r) => `SERVICE wikibase:around { ?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point(${lng} ${lat})"^^geo:wktLiteral; wikibase:radius "${r}". }`;
+const fileKey = p => decodeURIComponent((p.page || p.src || '').split('/').pop()).replace(/^File:/, '').replace(/_/g, ' ').toLowerCase();
+
 async function sheetPhotos(d, files){
   const el = $('phSec'); if (!el) return;
-  const seen = new Set(), gc = [];
-  const add = (f, title, sub) => { const p = gcPhoto(f); if (!p || seen.has(p.full)) return; seen.add(p.full); gc.push({src:p.m, big:p.l, page:p.full, title, sub:'Grottocenter' + (sub ? ' · ' + sub : ''), credit:'Grottocenter'}); };
-  if (d.featuredFile) add(d.featuredFile, d.name, 'main photo');
-  files.forEach(f => add(f, f.doc.title || d.name, f.doc.type || ''));
-  const draw = (cm, busy) => {
-    const list = [...gc, ...cm];
-    el.innerHTML = (list.length ? '<div class="gal"></div>' : '') + `<p class="lab mut">${busy ? 'Searching Wikimedia Commons' : list.length ? `${list.length} images · Commons results may show nearby caves` : 'No photo for this cave yet'}</p>`;
-    if (list.length) gal(el.querySelector('.gal'), list);
-    $('heroImg') && ($('heroImg').onclick = () => list.length && lightbox(list, 0));
+  const groups = [], seen = new Set();
+  const push = (label, items, rank) => { const fresh = items.filter(p => { const k = p.key || fileKey(p); if (seen.has(k)) return false; seen.add(k); return true; }); if (fresh.length){ groups.push([label, fresh, rank]); groups.sort((x, y) => x[2] - y[2]); } };
+  const gcItem = (f, title, sub, id) => { const p = gcPhoto(f); return p && {key: p.full, src: p.m, big: p.l, page: p.full, title, sub, credit: 'Grottocenter', id}; };
+  let pending = 0;
+  const draw = () => {
+    if ($('phSec') !== el) return;
+    const list = groups.flatMap(g => g[1]);
+    el.innerHTML = groups.map(([label, items]) => `<p class="lab mut" style="margin:16px 0 8px">${esc(label)} · ${items.length}</p><div class="gal" data-g="${esc(label)}"></div>`).join('')
+      + `<p class="lab mut" style="margin-top:12px">${pending ? 'Searching more photos' : list.length ? `${list.length} images. Nearby and name matches can show a neighbouring cave.` : 'No photo found for this cave yet'}</p>`;
+    let off = 0;
+    el.querySelectorAll('.gal').forEach((g, i) => { const items = groups[i][1], o = off; off += items.length;
+      g.innerHTML = items.map((p, j) => `<figure data-i="${o + j}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
+      g.onclick = e => { const f = e.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); }; });
+    const h = $('heroImg'); if (h) h.onclick = () => list.length && lightbox(list, 0);
+    else if (list.length && $('det').querySelector('.hero .nl-placeholder')){
+      const hero = $('det').querySelector('.hero');
+      hero.innerHTML = `<img src="${esc(list[0].big || list[0].src)}" alt="${esc(list[0].title)}" id="heroImg">`;
+      $('heroImg').onclick = () => lightbox(list, 0);
+    }
   };
-  draw([], true);
-  const cm = [];
-  try{
-    const [near, named] = await Promise.all([
-      commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=300&ggslimit=40`),
-      commons(`generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent('"' + niceName(d.name) + '"')}`)
-    ]);
-    const s2 = new Set();
-    for (const p of [...near.map(p => ({...p, sub:'Commons · within 300 m'})), ...named.map(p => ({...p, sub:'Commons · name match'}))]){ if (!s2.has(p.page)){ s2.add(p.page); cm.push(p); } }
-  }catch(e){}
-  if ($('phSec') === el) draw(cm, false);
+  const step = async (fn) => { pending++; try{ await fn(); }catch(e){} pending--; draw(); };
+
+  // 1. Grottocenter: this entrance
+  push('Grottocenter', [d.featuredFile && gcItem(d.featuredFile, d.name, 'main photo'), ...files.map(f => gcItem(f, f.doc.title || d.name, f.doc.type || ''))].filter(Boolean), 0);
+  draw();
+  const name = niceName(d.name), net = d.cave?.name ? niceName(d.cave.name) : '';
+  await Promise.all([
+    // 2. Wikidata item(s) for this cave: main image + whole Commons category
+    step(async () => {
+      const items = (await wikidata(near(d.latitude, d.longitude, 1.5), 10));
+      const imgs = items.filter(i => i.image).map(i => 'File:' + i.image);
+      const out = imgs.length ? await commons('titles=' + encodeURIComponent(imgs.join('|'))) : [];
+      const cats = [...new Set(items.map(i => i.cat).filter(Boolean))].slice(0, 3);
+      for (const c of cats) out.push(...await commons(`generator=categorymembers&gcmtype=file&gcmlimit=60&gcmtitle=${encodeURIComponent('Category:' + c)}`));
+      push('Wikidata / Commons category', out.map(p => ({...p, sub: 'Commons · ' + (items[0]?.label || 'Wikidata')})), 1);
+    }),
+    // 3. Other entrances of the same network (Grottocenter)
+    step(async () => {
+      const ids = (d.cave?.entrances || []).filter(i => i !== d.id).slice(0, 8);
+      const out = [];
+      for (const i of ids){ try{ const p = await featured(i); if (p) out.push({key: p.full, src: p.m, big: p.l, page: p.full, title: all.get(i)?.name || 'Entrance ' + i, sub: 'Same network', credit: 'Grottocenter', id: i}); }catch(e){ break; } }
+      push('Other entrances of the network', out, 2);
+    }),
+    // 4. Commons: geotagged close by, and by name
+    step(async () => {
+      const [close, wide, byName, byNet] = await Promise.all([
+        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=300&ggslimit=50`),
+        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=1500&ggslimit=100`),
+        commons(`generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent('"' + name + '"')}`),
+        net && net !== name ? commons(`generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent('"' + net + '"')}`) : []
+      ]);
+      push('Commons · name match', [...byName, ...byNet].map(p => ({...p, sub: 'Commons · name match'})), 3);
+      push('Commons · within 300 m', close.map(p => ({...p, sub: 'Commons · within 300 m'})), 4);
+      push('Commons · cave photos within 1.5 km', wide.filter(p => caveKw.test(p.title)).map(p => ({...p, sub: 'Commons · within 1.5 km'})), 5);
+    })
+  ]);
+  draw();
 }
 async function loadGcPhotos(){
   const todo = filtered().filter(e => !(e.id in imgCache)).sort((a, b) => (b.dataQuality||0) - (a.dataQuality||0)).slice(0, 30);
@@ -333,9 +392,22 @@ async function loadCmZone(){
   const c = map.getCenter(), r = Math.min(10000, Math.round(map.distance(c, map.getBounds().getNorthEast())));
   const b = $('cmLoad'); b.setAttribute('aria-busy', 'true');
   try{
-    const out = (await commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`)).filter(p => caveKw.test(p.title))
-      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .5) : null; return {...p, id:n?.id, sub: n ? 'near ' + n.name : 'unidentified cave'}; });
-    $('cmInfo').textContent = out.length ? `${out.length} cave photos within ${(r/1000).toFixed(1)} km` : 'No geotagged cave photo here. Try another area.';
+    const bb = map.getBounds();
+    const [geo, wd] = await Promise.all([
+      commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`),
+      wikidata(`SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerWest "Point(${bb.getWest().toFixed(4)} ${bb.getSouth().toFixed(4)})"^^geo:wktLiteral; bd:serviceParam wikibase:cornerEast "Point(${bb.getEast().toFixed(4)} ${bb.getNorth().toFixed(4)})"^^geo:wktLiteral. }`, 400).catch(() => [])
+    ]);
+    const withImg = wd.filter(i => i.image);
+    const wdImgs = [];
+    for (let i = 0; i < withImg.length && i < 150; i += 50){
+      const chunk = withImg.slice(i, i + 50);
+      const res = await commons('titles=' + encodeURIComponent(chunk.map(x => 'File:' + x.image).join('|')));
+      res.forEach(p => { const src = chunk.find(x => x.image.replace(/_/g, ' ').toLowerCase() === p.title.toLowerCase() + p.page.slice(p.page.lastIndexOf('.')).toLowerCase()) || {}; wdImgs.push({...p, lat: p.lat ?? src.lat, lng: p.lng ?? src.lng, title: src.label || p.title}); });
+    }
+    const seenK = new Set();
+    const out = [...wdImgs, ...geo.filter(p => caveKw.test(p.title))].filter(p => { const k = fileKey(p); if (seenK.has(k)) return false; seenK.add(k); return true; })
+      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .5) : null; return {...p, id:n?.id, sub: n ? 'near ' + n.name : 'cave not on the map'}; });
+    $('cmInfo').textContent = out.length ? `${out.length} cave photos in this area (Wikidata + Commons)` : 'No geotagged cave photo here. Try another area.';
     gal($('cmGal'), out);
   }catch(e){ $('cmInfo').textContent = 'Wikimedia Commons is not answering. Retry later.'; }
   b.removeAttribute('aria-busy');
@@ -422,8 +494,30 @@ $('results').addEventListener('click', e => {
 });
 document.addEventListener('click', e => { if (!e.target.closest('.search')) $('results').hidden = true; });
 $('rand').onclick = async () => { try{ const r = await api('/entrances/findRandom'); openDet(+r.id, true); }catch(e){ $('hudCount').textContent = e.message; } };
-$('me').onclick = () => navigator.geolocation?.getCurrentPosition(p => { closeDet(); map.flyTo([p.coords.latitude, p.coords.longitude], 12, {duration:.6}); }, () => $('hudCount').textContent = 'Position unavailable');
+// my position: live dot + accuracy, distance in list, "closest to me" sort
+let me = null, meDot = null, meAcc = null, watch = null, follow = false;
+function onPos(p){
+  me = {lat: p.coords.latitude, lng: p.coords.longitude};
+  const ll = [me.lat, me.lng];
+  if (!meDot){
+    meAcc = L.circle(ll, {radius: p.coords.accuracy, color:'#ececee', weight:1, fillColor:'#ececee', fillOpacity:.12, interactive:false}).addTo(map);
+    meDot = L.circleMarker(ll, {radius:8, color:'#050506', weight:3, fillColor:'#ececee', fillOpacity:1, interactive:false, pane:'markerPane'}).addTo(map);
+  } else { meDot.setLatLng(ll); meAcc.setLatLng(ll).setRadius(p.coords.accuracy); }
+  if (follow){ follow = false; closeDet(); map.flyTo(ll, Math.max(map.getZoom(), 12), {duration:.6}); }
+  $('meOpt').disabled = false;
+  if ($('sort').value === 'me') render();
+}
+function locate(fly){
+  if (!navigator.geolocation){ $('hudCount').textContent = 'Location not supported'; return; }
+  follow = fly;
+  if (me && fly){ follow = false; closeDet(); map.flyTo([me.lat, me.lng], Math.max(map.getZoom(), 12), {duration:.6}); }
+  if (watch == null) watch = navigator.geolocation.watchPosition(onPos, e => { $('hudCount').textContent = e.code === 1 ? 'Location blocked. Allow it in Settings' : 'Position unavailable'; watch = null; }, {enableHighAccuracy:true, maximumAge:15000});
+  store.set('gc-loc', 1);
+}
+$('me').onclick = () => locate(true);
+if (store.get('gc-loc', 0)) locate(false);
 
+window.caveIndex = {open: openDet};
 renderFav();
 load();
 }

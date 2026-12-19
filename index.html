@@ -54,7 +54,8 @@
               <option value="length">Length</option>
               <option value="aestheticism">Rating</option>
               <option value="dataQuality">Best sheets</option>
-              <option value="dist">Closest to center</option>
+              <option value="me" id="meOpt" disabled>Closest to me</option>
+              <option value="dist">Closest to map center</option>
               <option value="name">Name</option>
             </select>
           </label>
@@ -109,7 +110,7 @@
 
   <div id="map">
     <div class="hud tl"><div class="hudbox lab" id="hudCount">Loading</div></div>
-    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:6px;height:6px;opacity:.5"></i>&lt;100 m</span><span><i style="width:10px;height:10px;opacity:.75"></i>&lt;700 m</span><span><i style="width:16px;height:16px"></i>700 m+</span></div></div>
+    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:8px;height:8px"></i>&lt;100 m</span><span><i style="width:12px;height:12px"></i>&lt;700 m</span><span><i style="width:16px;height:16px"></i>700 m+</span><span><i class="me" style="width:12px;height:12px"></i>You</span></div></div>
     <div id="zoomMsg" hidden><b>Zoom in</b><span class="lab mut">Caves load at region scale</span></div>
   </div>
 </div>
