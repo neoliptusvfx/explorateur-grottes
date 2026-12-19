@@ -78,6 +78,7 @@ async function load(){
   }catch(e){ if (e.name !== 'AbortError'){ $('hudCount').textContent = e.message; loader.done('Grottocenter', false, 'indisponible'); } }
 }
 map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+refreshControl(map, () => { ctrl?.abort(); all.clear(); load(); });
 
 // ---------- Filters ----------
 const presets = {all:{}, deep:{fDepth:300}, long:{fLen:5000}, rated:{fAe:6}, net:{fNet:true}};

@@ -187,3 +187,13 @@ window.loader = {
   hide(){ gen++; clearInterval(tick); if (el) el.classList.add('fade'); },
 };
 }
+/* Refresh button on the map: drops what is in memory for the area and reloads every source */
+window.refreshControl = function(map, fn){
+  const C = L.Control.extend({options:{position:'topright'}, onAdd(){
+    const b = L.DomUtil.create('button', 'rfb lab');
+    b.type = 'button'; b.title = 'Actualiser la carte'; b.innerHTML = '↻ <span>Actualiser</span>';
+    L.DomEvent.disableClickPropagation(b);
+    b.addEventListener('click', () => { b.classList.add('spin'); setTimeout(() => b.classList.remove('spin'), 900); fn(); });
+    return b; }});
+  new C().addTo(map);
+};

@@ -235,6 +235,13 @@ async function load(){
   if (osm.status === 'rejected') $('hudCount').textContent = 'OpenStreetMap saturé. Déplace la carte pour réessayer';
 }
 map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(load, 500); });
+refreshControl(map, () => {
+  ctrl?.abort(); loading = false; loaded = null;
+  const b = map.getBounds();
+  store.set(M.k + 'osm', store.get(M.k + 'osm', []).filter(c => !L.latLngBounds(c.b).intersects(b)));
+  for (const [k, e] of all) if (!favs[k]) all.delete(k);
+  load();
+});
 
 // ---------- Filters ----------
 let cat = 'all';
