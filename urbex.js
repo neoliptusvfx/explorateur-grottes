@@ -57,7 +57,7 @@ const catOf = s => (CATS.find(c => c[2].test(s)) || ['other', 'Other'])[0];
 const catName = k => (CATS.find(c => c[0] === k) || [, 'Other'])[1];
 
 // ---------- Data: OpenStreetMap ----------
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const QPARTS = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:building"]', '["disused:building"]', '["building"]["abandoned"="yes"]', '["building"]["disused"="yes"]',
   '["abandoned:amenity"]', '["disused:amenity"~"^(hospital|clinic|school|college|university|prison|place_of_worship|theatre|cinema|sanatorium|nursing_home|swimming_pool|townhall|courthouse|casino|fire_station|monastery)$"]',
   '["abandoned:man_made"]', '["abandoned:tourism"]', '["disused:tourism"]', '["abandoned:landuse"]', '["landuse"="brownfield"]',
@@ -66,7 +66,7 @@ const QPARTS = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:bui
 const SKIP = /^(name|source|note|fixme|check_date|survey|wikipedia|wikidata|image|wikimedia_commons|addr:|ref:|start_date|end_date|description|website|url|heritage|alt_name|old_name|contact)/;
 async function overpass(b, signal){
   const bb = `${b.getSouth().toFixed(5)},${b.getWest().toFixed(5)},${b.getNorth().toFixed(5)},${b.getEast().toFixed(5)}`;
-  const q = `[out:json][timeout:30][bbox:${bb}];(${QPARTS.map(p => `nwr${p};`).join('')});out center tags 2500;`;
+  const q = `[out:json][timeout:60][bbox:${bb}];(${QPARTS.map(p => `nwr${p};`).join('')});out center tags 2500;`;
   // race the mirrors: first one that answers wins, the others are cancelled
   const ctrls = OVERPASS.map(() => new AbortController());
   signal?.addEventListener('abort', () => ctrls.forEach(c => c.abort()));
@@ -79,8 +79,13 @@ async function overpass(b, signal){
     ctrls.forEach((c, k) => k !== i && c.abort());
     return j.elements;
   };
-  try{ return await Promise.any(OVERPASS.map(one)); }
-  catch(e){ if (signal?.aborted) throw new DOMException('', 'AbortError'); throw new Error('OpenStreetMap is not answering'); }
+  // public servers are often full: retry twice before giving up
+  for (let tryN = 0; ; tryN++){
+    try{ return await Promise.any(OVERPASS.map(one)); }
+    catch(e){ if (signal?.aborted) throw new DOMException('', 'AbortError'); if (tryN >= 2) throw new Error('OpenStreetMap is not answering'); }
+    ctrls.forEach((c, k) => ctrls[k] = new AbortController());
+    await new Promise(r => setTimeout(r, 5000));
+  }
 }
 const statusOf = t => t.historic === 'ruins' || t.building === 'ruins' || t.ruins === 'yes' ? 'Ruins'
   : Object.keys(t).some(k => k.startsWith('abandoned')) || t.abandoned === 'yes' ? 'Abandoned'
