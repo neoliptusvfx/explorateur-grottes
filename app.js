@@ -218,6 +218,7 @@ async function openDet(id, fly){
   <div class="acts">
     ${btn('fTodo', '01', f?.status === 'todo' ? 'Enregistrée · retirer' : 'À faire', !f)}
     <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}`, '02', 'Itinéraire')}${btn('fDone', '03', f?.status === 'done' ? 'Annuler' : 'Faite')}</div>
+    <a class="nl-btn nl-btn--block" id="svBtn" href="#" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">04</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
   </div>
   <div class="links"><button id="cpy">Copier GPS ${esc(ll)}</button><button id="gpx1">GPX</button><a href="https://www.geoportail.gouv.fr/carte?c=${d.longitude},${d.latitude}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes" target="_blank" rel="noopener">Carte IGN</a><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Grottocenter</a><a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city || '') + ' spéléo')}" target="_blank" rel="noopener">Web</a></div>
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Matériel, équipe, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
@@ -233,6 +234,7 @@ async function openDet(id, fly){
   $('note')?.addEventListener('input', e => { favs[d.id].note = e.target.value; store.set('gc-fav', favs); });
   box.querySelector('.dnav').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   network(d);
+  streetView($('svBtn'), d.latitude, d.longitude, () => current === id);
   sheetPhotos(d, files);
 }
 const card = (title, x, body, extra) => `<div class="card">${title ? `<h3>${esc(title)}</h3>` : ''}<div class="meta">${who(x.author)}${x.dateInscription ? ' · ' + day(x.dateInscription) : ''}${extra ? ' · ' + esc(extra) : ''}${x.language && x.language !== 'fra' ? ' · ' + esc(x.language) : ''}</div><div class="body">${md(body)}</div></div>`;
@@ -515,7 +517,7 @@ function locate(fly){
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);
-if (store.get('gc-loc', 0)) locate(false);
+locate(true); // show my position and center on it at start
 
 window.caveIndex = {open: openDet};
 renderFav();

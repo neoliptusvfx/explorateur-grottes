@@ -281,9 +281,9 @@ function openDet(id, fly){
   <div class="acts">
     ${btn('fTodo', '01', f?.status === 'todo' ? 'Enregistré · retirer' : 'À faire', !f)}
     <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lng}`, '02', 'Itinéraire')}${btn('fDone', '03', f?.status === 'done' ? 'Annuler' : 'Fait')}</div>
+    <a class="nl-btn nl-btn--block" id="svBtn" href="#" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">04</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
   </div>
   <div class="links"><button id="cpy">Copier GPS ${esc(ll)}</button><button id="gpx1">GPX</button>
-    ${ext(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${e.lat},${e.lng}`, 'Street View')}
     ${ext(`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}&basemap=satellite`, 'Vue satellite')}
     ${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
     ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + ' abandonné') + ' ' + (t['addr:city'] || '') + ' urbex')}`, 'Web')}</div>
@@ -301,6 +301,7 @@ function openDet(id, fly){
   box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
   sheetInfo(e);
+  streetView($('svBtn'), e.lat, e.lng, () => current === id);
 }
 function closeDet(){ $('det').classList.remove('on'); current = null; render(); }
 
@@ -524,7 +525,7 @@ function locate(fly){
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);
-if (store.get('gc-loc', 0)) locate(false);
+locate(true); // show my position and center on it at start
 
 window.urbexIndex = {open: openDet, all};
 renderFav();
