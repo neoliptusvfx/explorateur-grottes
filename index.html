@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explorateur de grottes</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+:root{--bg:#121212;--panel:#1c1a18;--line:#34302b;--ink:#efe9e1;--mute:#a59d92;--acc:#e8752a;--acc2:#f4b860;--ok:#5bbf7a;--bad:#e2554b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+a{color:var(--acc2)}
+button,input,select{font:inherit;color:inherit}
+button{background:#2a2622;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:38px}
+button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1a0f06;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+input,select{background:#141210;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px;min-height:38px}
+header{display:flex;gap:10px;align-items:center;padding:8px 14px;background:#0c0b0a;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font:700 20px/1 "Space Grotesk",sans-serif;margin:0 8px 0 0;color:var(--acc)}
+header .grow{flex:1;display:flex;gap:6px;min-width:220px;position:relative}
+header .grow input{flex:1}
+#rate{font-size:12px;color:var(--mute)}
+#results{position:absolute;top:100%;left:0;right:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:2000;max-height:60vh;overflow:auto;display:none}
+#results div{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+#results div:hover{background:#2a2622}
+#results small{color:var(--mute);display:block}
+main{display:grid;grid-template-columns:340px 1fr;min-height:0}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;background:none;border-bottom:2px solid transparent;font-size:14px;padding:8px 4px;white-space:nowrap}
+.tabs button.on{border-bottom-color:var(--acc);color:var(--acc2)}
+.pane{padding:12px;overflow:auto;flex:1;display:none}
+.pane.on{display:block}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.f label{font-size:12px;color:var(--mute);display:grid;gap:3px}
+.f label.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);grid-column:span 2}
+.chk input{min-height:0;width:18px;height:18px;padding:0;accent-color:var(--acc);flex:none}
+#stat{font-size:13px;color:var(--mute);margin:6px 0}
+.row{display:flex;gap:8px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:#25211e}
+.row b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{color:var(--mute);font-size:12px}
+.row .n{margin-left:auto;text-align:right;font:600 14px "Space Grotesk";white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid #0008}
+#map{min-height:0;background:#0c0b0a}
+#det{position:fixed;top:0;right:0;bottom:0;width:min(520px,100vw);background:var(--panel);border-left:1px solid var(--line);z-index:3000;overflow:auto;transform:translateX(100%);transition:transform .2s;box-shadow:-10px 0 30px #0008}
+#det.on{transform:none}
+@media(prefers-reduced-motion:reduce){#det{transition:none}}
+#det .hero{position:relative;min-height:120px;background:linear-gradient(160deg,#3a2414,#121212)}
+#det .hero img{width:100%;max-height:300px;object-fit:cover;display:block}
+#det .x{position:absolute;top:10px;right:10px;background:#000a}
+#det .in{padding:14px 16px 40px}
+#det h2{font:700 26px/1.1 "Space Grotesk";margin:4px 0 6px}
+.crumb{color:var(--mute);font-size:13px}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:14px 0}
+.big div{background:#141210;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.big small{display:block;color:var(--mute);font-size:12px}
+.big b{font:700 20px "Space Grotesk"}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.tag{font-size:12px;padding:3px 8px;border-radius:99px;background:#2a2622;border:1px solid var(--line)}
+.tag.warn{background:#4a1d18;border-color:var(--bad);color:#ffcfc9}
+.tag.ok{background:#173322;border-color:var(--ok)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.acts a,.acts button{font-size:13px;text-decoration:none;background:#2a2622;border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--ink)}
+section.s{margin-top:18px}
+section.s h3{font:700 17px "Space Grotesk";margin:0 0 8px;color:var(--acc2)}
+.card{background:#141210;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.card h4{margin:0 0 4px;font-size:15px}
+.card .meta{font-size:12px;color:var(--mute);margin-bottom:6px}
+.card .body{font-size:14px;overflow-wrap:anywhere}
+table.rig{width:100%;border-collapse:collapse;font-size:13px}
+table.rig th,table.rig td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;white-space:pre-line}
+.qbar{display:grid;grid-template-columns:90px 1fr 36px;gap:6px;align-items:center;font-size:12px;margin:3px 0}
+.qbar i{display:block;height:8px;border-radius:4px;background:var(--acc)}
+.qbar span{background:#2a2622;border-radius:4px;display:block}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.thumbs img{width:100%;height:90px;object-fit:cover;border-radius:6px;display:block}
+.legend{position:absolute;bottom:20px;left:10px;z-index:1000;background:#000c;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.7}
+.legend span{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#zoomMsg{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1000;background:#000d;border:1px solid var(--acc);padding:8px 14px;border-radius:99px;display:none;font-size:14px}
+.mapwrap{position:relative;min-height:0}
+.mapwrap #map{position:absolute;inset:0}
+.leaflet-container{font:inherit}
+#lb{position:fixed;inset:0;background:#000e;z-index:5000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:12px}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:78vh;object-fit:contain;border-radius:6px}
+#lb .cap{margin-top:10px;text-align:center;font-size:14px;max-width:760px}
+#lb .cap small{color:var(--mute);display:block}
+#lb .nav{display:flex;gap:8px;margin-top:10px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.gal figure{margin:0;background:#141210;border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
+.gal img{width:100%;height:120px;object-fit:cover;display:block;background:#2a2622}
+.gal figcaption{padding:6px 8px;font-size:12px;line-height:1.3}
+.gal figcaption b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gal figcaption small{color:var(--mute)}
+.src{font-size:11px;color:var(--mute)}
+#p-photo h3{font:700 16px "Space Grotesk";color:var(--acc2);margin:14px 0 8px}
+textarea{width:100%;background:#141210;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:14px Inter}
+@media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:45vh 1fr}aside{order:2;border-right:0;border-top:1px solid var(--line)}.mapwrap{order:1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Explorateur de grottes</h1>
+  <div class="grow">
+    <input id="q" placeholder="Nom de grotte ou lieu (ex. Berger, Saint-Pierre-d'Entremont)" autocomplete="off">
+    <button id="go" class="pri">Chercher</button>
+    <div id="results"></div>
+  </div>
+  <button id="rand" title="Une grotte au hasard dans la base">Au hasard</button>
+  <button id="me" title="Centrer sur ma position">Ma position</button>
+  <span id="rate"></span>
+</header>
+<main>
+  <aside>
+    <div class="tabs">
+      <button data-t="list" class="on">Dans la vue</button>
+      <button data-t="photo">Photos</button>
+      <button data-t="fav">Mes grottes <span id="favN"></span></button>
+      <button data-t="help">Aide</button>
+    </div>
+    <div class="pane on" id="p-list">
+      <div class="f">
+        <label>Profondeur min (m)<input id="fDepth" type="number" min="0" step="10" value="0"></label>
+        <label>Développement min (m)<input id="fLen" type="number" min="0" step="50" value="0"></label>
+        <label>Qualité des données min<input id="fDq" type="number" min="0" max="100" step="5" value="0"></label>
+        <label>Note d'intérêt min (/10)<input id="fAe" type="number" min="0" max="10" step="1" value="0"></label>
+        <label>Filtre texte<input id="fTxt" placeholder="nom, commune, réseau"></label>
+        <label>Trier par<select id="sort">
+          <option value="depth">Profondeur</option>
+          <option value="length">Développement</option>
+          <option value="aestheticism">Note d'intérêt</option>
+          <option value="dataQuality">Qualité des fiches</option>
+          <option value="dist">Distance au centre</option>
+          <option value="name">Nom</option>
+        </select></label>
+        <label class="chk"><input type="checkbox" id="fNet"> Seulement les réseaux (une seule entrée par réseau)</label>
+        <label class="chk"><input type="checkbox" id="fHide"> Masquer les grottes déjà faites</label>
+      </div>
+      <div id="stat">Déplace la carte pour charger les grottes.</div>
+      <div id="list"></div>
+    </div>
+    <div class="pane" id="p-photo">
+      <p class="crumb">Photos des grottes de la zone affichée, en respectant les filtres. Clique une photo pour l'agrandir.</p>
+      <h3>Photos Grottocenter</h3>
+      <div class="acts"><button id="gcMore" class="pri">Charger les photos des grottes</button></div>
+      <div id="gcInfo" class="crumb"></div>
+      <div class="gal" id="gcGal"></div>
+      <h3>Photos Wikimedia Commons</h3>
+      <div class="acts"><button id="cmLoad">Chercher les photos de grottes de la zone</button></div>
+      <div id="cmInfo" class="crumb"></div>
+      <div class="gal" id="cmGal"></div>
+    </div>
+    <div class="pane" id="p-fav">
+      <div class="acts">
+        <button id="gpxAll">Exporter en GPX</button>
+        <button id="jsonCopy">Copier la sauvegarde</button>
+        <button id="jsonLoad">Restaurer une sauvegarde</button>
+      </div>
+      <textarea id="jsonBox" rows="4" placeholder="Colle ici une sauvegarde puis clique sur Restaurer" style="display:none"></textarea>
+      <div id="favList"></div>
+    </div>
+    <div class="pane" id="p-help">
+      <p>Les données viennent en direct de <a href="https://grottocenter.org" target="_blank" rel="noopener">Grottocenter</a> (licence ODbL / CC BY-SA). Ce fichier ne fait que les afficher autrement.</p>
+      <p><b>Carte</b> : chaque point est une entrée. La couleur donne la profondeur du réseau, la taille son importance. Zoome jusqu'à une zone de la taille d'un massif ou d'un département pour charger les points (limite de l'API : 35 000 km²).</p>
+      <p><b>Fiche</b> : clique un point pour tout voir : accès, descriptions, fiches d'équipement, historique, commentaires et temps de marche, dangers, documents et topos, autres entrées du réseau.</p>
+      <p><b>Photos</b> : la fiche montre les photos Grottocenter de la grotte et ses topos, puis les photos Wikimedia Commons prises à moins de 300 m ou portant son nom (à vérifier, ce ne sont pas toujours les bonnes). L'onglet Photos montre les photos des grottes de la zone. Les photos déjà vues sont gardées en mémoire et ne recomptent pas dans la limite Grottocenter.</p>
+      <p><b>Mes grottes</b> : marque une grotte « À faire » ou « Faite », ajoute une note, puis exporte tout en GPX pour ton GPS ou ton téléphone. C'est enregistré dans ce navigateur.</p>
+      <p><b>Limites</b> : Grottocenter autorise environ 200 fiches détaillées par 10 minutes. Le compteur en haut à droite indique ce qu'il reste.</p>
+      <p>La spéléo est une activité dangereuse : vérifie les fiches, la météo et pars encadré.</p>
+    </div>
+  </aside>
+  <div class="mapwrap">
+    <div id="map"></div>
+    <div id="zoomMsg">Zoome un peu pour charger les grottes de la zone</div>
+    <div class="legend">
+      <div><span style="background:#8a8a8a"></span>profondeur inconnue / &lt; 10 m</div>
+      <div><span style="background:#3fb6a8"></span>10 à 100 m</div>
+      <div><span style="background:#f2c14e"></span>100 à 300 m</div>
+      <div><span style="background:#ef7b2d"></span>300 à 700 m</div>
+      <div><span style="background:#e03b3b"></span>700 à 1000 m</div>
+      <div><span style="background:#d23dd6"></span>plus de 1000 m</div>
+    </div>
+  </div>
+</main>
+<div id="det" aria-live="polite"></div>
+<div id="lb" role="dialog" aria-label="Photo"><img id="lbImg" alt=""><div class="cap" id="lbCap"></div><div class="nav"><button id="lbPrev">Précédente</button><button id="lbOpen">Voir la fiche</button><button id="lbClose" class="pri">Fermer</button><button id="lbNext">Suivante</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const API = 'https://api.grottocenter.org/api/v1';
+const GC = 'https://grottocenter.org';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n == null ? '–' : Number(n).toLocaleString('fr-FR');
+const store = {
+  get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
+};
+
+// ---------- API ----------
+async function api(path, opts){
+  const r = await fetch(API + path, opts);
+  const rem = r.headers.get('RateLimit-Remaining');
+  if (rem != null && !path.startsWith('/geoloc')) $('rate').textContent = `${rem} requêtes restantes`;
+  if (r.status === 429){ const w = r.headers.get('Retry-After'); throw new Error(`Limite Grottocenter atteinte, réessaie dans ${w ? Math.ceil(w/60)+' min' : 'quelques minutes'}.`); }
+  if (!r.ok) throw new Error('Erreur API ' + r.status);
+  return r.json();
+}
+const detCache = new Map();
+async function getEntrance(id){
+  if (detCache.has(id)) return detCache.get(id);
+  const d = await api('/entrances/' + id);
+  detCache.set(id, d);
+  return d;
+}
+
+// ---------- Map ----------
+const ign = l => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${l}&STYLE=normal&FORMAT=${l.includes('ORTHO')?'image/jpeg':'image/png'}&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+const base = {
+  'Topo (OpenTopoMap)': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenStreetMap, SRTM, OpenTopoMap'}),
+  'IGN Plan': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'),{maxZoom:19,attribution:'© IGN'}),
+  'IGN Photo aérienne': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'),{maxZoom:19,attribution:'© IGN'}),
+  'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'}),
+  'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'})
+};
+const view = store.get('gc-view', {c:[45.38,5.82], z:11});
+const map = L.map('map', {preferCanvas:true, center:view.c, zoom:view.z, layers:[base['Topo (OpenTopoMap)']]});
+L.control.layers(base, null, {position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let hl = null;
+
+const color = d => !d || d < 10 ? '#8a8a8a' : d < 100 ? '#3fb6a8' : d < 300 ? '#f2c14e' : d < 700 ? '#ef7b2d' : d < 1000 ? '#e03b3b' : '#d23dd6';
+const all = new Map();  // id -> entrance summary
+let favs = store.get('gc-fav', {});
+
+function km(a, b){ const R=6371, t=Math.PI/180, dl=(b.lat-a.lat)*t, dn=(b.lng-a.lng)*t;
+  const x=Math.sin(dl/2)**2+Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
+
+let timer, ctrl;
+async function load(){
+  const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
+  const area = (ne.lat-sw.lat)*111 * (ne.lng-sw.lng)*111*Math.cos(map.getCenter().lat*Math.PI/180);
+  store.set('gc-view', {c:[map.getCenter().lat, map.getCenter().lng], z:map.getZoom()});
+  if (area > 34000){ $('zoomMsg').style.display='block'; render(); return; }
+  $('zoomMsg').style.display='none';
+  $('stat').textContent = 'Chargement…';
+  ctrl?.abort(); ctrl = new AbortController();
+  try{
+    const q = `sw_lat=${sw.lat.toFixed(5)}&sw_lng=${sw.lng.toFixed(5)}&ne_lat=${ne.lat.toFixed(5)}&ne_lng=${ne.lng.toFixed(5)}`;
+    const data = await api('/geoloc/entrances?' + q, {signal: ctrl.signal});
+    data.forEach(e => all.set(e.id, e));
+    render();
+  }catch(e){ if (e.name !== 'AbortError') $('stat').textContent = e.message; }
+}
+map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(load, 350); });
+
+function filtered(){
+  const b = map.getBounds(), c = map.getCenter();
+  const dmin=+$('fDepth').value||0, lmin=+$('fLen').value||0, qmin=+$('fDq').value||0, amin=+$('fAe').value||0;
+  const txt = $('fTxt').value.trim().toLowerCase(), net = $('fNet').checked, hide = $('fHide').checked;
+  let out = [];
+  for (const e of all.values()){
+    if (!b.contains([e.latitude, e.longitude])) continue;
+    if ((e.depth||0) < dmin || (e.length||0) < lmin || (e.dataQuality||0) < qmin) continue;
+    if (amin && (e.aestheticism||0) < amin) continue;
+    if (hide && favs[e.id]?.status === 'done') continue;
+    if (txt && !`${e.name} ${e.city} ${e.caveName}`.toLowerCase().includes(txt)) continue;
+    e.dist = km(c, {lat:e.latitude, lng:e.longitude});
+    out.push(e);
+  }
+  if (net){ const seen = new Map(); for (const e of out){ const k = e.caveId||('e'+e.id), p = seen.get(k); if (!p || (e.dataQuality||0) > (p.dataQuality||0)) seen.set(k, e); } out = [...seen.values()]; }
+  const s = $('sort').value;
+  out.sort((a,b) => s==='name' ? a.name.localeCompare(b.name) : s==='dist' ? a.dist-b.dist : (b[s]||0)-(a[s]||0));
+  return out;
+}
+
+function render(){
+  const rows = filtered();
+  layer.clearLayers();
+  rows.forEach(e => {
+    const f = favs[e.id];
+    const m = L.circleMarker([e.latitude, e.longitude], {radius: 4 + (e.quality||0)*0.9, color: f ? (f.status==='done'?'#5bbf7a':'#fff') : '#000', weight: f?3:1, fillColor: color(e.depth), fillOpacity:.9});
+    m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="" style="width:180px;height:110px;object-fit:cover;display:block;border-radius:4px;margin-bottom:4px">` : '') + `${esc(e.name)}<br>${e.depth?'-'+fmt(e.depth)+' m':''} ${e.length?' · '+fmt(e.length)+' m dév.':''}`);
+    m.on('click', () => openDet(e.id));
+    m.addTo(layer);
+  });
+  $('stat').textContent = `${fmt(rows.length)} entrées dans la vue${rows.length>300?' (300 premières listées)':''}`;
+  $('list').innerHTML = rows.slice(0,300).map(e => `
+    <div class="row" data-id="${e.id}">
+      ${imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px;flex:none;border:2px solid ${color(e.depth)}">` : `<span class="dot" style="background:${color(e.depth)}"></span>`}
+      <div><b>${favs[e.id]?(favs[e.id].status==='done'?'✓ ':'★ '):''}${esc(e.name)}</b>
+      <small>${esc(e.city||'')}${e.caveName&&e.caveName!==e.name?' · '+esc(e.caveName):''}${e.aestheticism?' · intérêt '+e.aestheticism+'/10':''}</small></div>
+      <div class="n">${e.depth?'-'+fmt(e.depth)+' m':''}<br><small>${e.length?fmt(e.length)+' m':''}</small></div>
+    </div>`).join('');
+}
+['fDepth','fLen','fDq','fAe','fTxt','sort','fNet','fHide'].forEach(i => $(i).addEventListener('input', render));
+$('list').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) openDet(+r.dataset.id, true); });
+
+// ---------- Detail ----------
+function md(s){
+  let h = esc(s);
+  h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => {
+    u = u.replace(/&amp;/g,'&');
+    if (u.startsWith('/')) u = GC + u;
+    return /^https?:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : t;
+  });
+  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, p, u) => `${p}<a href="${u}" target="_blank" rel="noopener">${u.length>60?u.slice(0,57)+'…':u}</a>`);
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  return h;
+}
+const who = a => a ? esc(a.nickname || a) : '';
+const day = d => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+const flag = l => l && l !== 'fra' ? ` <span class="tag">${esc(l)}</span>` : '';
+const time = t => t ? t.replace(/^00:/,'').replace(/:00$/,'').replace(':','h') : '';
+
+async function openDet(id, fly){
+  const box = $('det');
+  box.classList.add('on');
+  box.innerHTML = `<div class="hero"><button class="x" id="xDet">Fermer</button></div><div class="in">Chargement de la fiche…</div>`;
+  $('xDet').onclick = closeDet;
+  let d;
+  try{ d = await getEntrance(id); }catch(e){ box.querySelector('.in').textContent = e.message; return; }
+  if (fly) map.flyTo([d.latitude, d.longitude], Math.max(map.getZoom(), 14));
+  if (hl) map.removeLayer(hl);
+  hl = L.circleMarker([d.latitude, d.longitude], {radius:16, color:'#fff', weight:3, fill:false}).addTo(map);
+  const c = d.cave || {}, f = favs[d.id];
+  const ll = `${(+d.latitude).toFixed(5)}, ${(+d.longitude).toFixed(5)}`;
+  const dangers = [['dangerFlooding','Risque de crue'],['dangerCo2','CO₂'],['dangerRockfall','Chutes de pierres'],['dangerPollution','Pollution'],['hasBat','Chauves-souris'],['needCleanGear','Matériel propre exigé'],['needStayOnTrail','Rester sur le cheminement'],['hasRules','Réglementation d\'accès'],['isSensitive','Site sensible']].filter(([k]) => d[k]);
+  const ratings = (d.comments||[]).filter(x => !x.isDeleted);
+  const avg = k => { const v = ratings.map(x => x[k]).filter(x => x); return v.length ? (v.reduce((a,b)=>a+b,0)/v.length).toFixed(1) : null; };
+  const trail = ratings.map(x => x.eTTrail).filter(Boolean), under = ratings.map(x => x.eTUnderground).filter(Boolean);
+  const files = [...(d.documents||[]), ...(d.caveDocuments||[])].flatMap(doc => (doc.files||[]).filter(fl => fl.thumbnails).map(fl => ({...fl, doc})));
+  imgCache[d.id] = gcPhoto(d.featuredFile); saveImg();
+  const img = d.featuredFile?.thumbnails?.large || d.featuredFile?.completePath || files.find(f => !/topo/i.test(f.doc.type || ''))?.thumbnails?.large;
+  const q = d.dataQuality || {};
+  const qn = {general:'Général',location:'Accès',description:'Description',document:'Documents',rigging:'Équipement',history:'Historique',comment:'Commentaires'};
+
+  box.innerHTML = `
+  <div class="hero">${img ? `<img src="${esc(img)}" alt="${esc(d.name)}" id="heroImg" style="cursor:zoom-in">` : ''}<button class="x" id="xDet">Fermer</button></div>
+  <div class="in">
+    <div class="crumb">${esc(d.country)} · ${(d.massifs||[]).map(m => esc(m.name)).join(', ') || 'massif non renseigné'}${c.name && c.name !== d.name ? ' · réseau ' + esc(c.name) : ''}</div>
+    <h2>${esc(d.name)}</h2>
+    <div class="crumb">${esc(d.city)}${d.county ? ', ' + esc(d.county) : ''}${d.region ? ', ' + esc(d.region) : ''}</div>
+    <div class="big">
+      <div><small>Profondeur</small><b>${c.depth ? '-' + fmt(c.depth) + ' m' : '–'}</b></div>
+      <div><small>Développement</small><b>${c.length ? fmt(c.length) + ' m' : '–'}</b></div>
+      <div><small>Altitude</small><b>${d.altitude ? fmt(d.altitude) + ' m' : '–'}</b></div>
+      <div><small>Entrées du réseau</small><b>${c.nbEntrances || 1}</b></div>
+      ${c.temperature ? `<div><small>Température</small><b>${c.temperature} °C</b></div>` : ''}
+      ${d.discoveryYear ? `<div><small>Découverte</small><b>${d.discoveryYear}</b></div>` : ''}
+      ${avg('aestheticism') ? `<div><small>Intérêt</small><b>${avg('aestheticism')}/10</b></div>` : ''}
+      ${avg('caving') ? `<div><small>Difficulté</small><b>${avg('caving')}/10</b></div>` : ''}
+      ${avg('approach') ? `<div><small>Marche d'approche</small><b>${avg('approach')}/10</b></div>` : ''}
+      ${trail.length ? `<div><small>Temps d'approche</small><b>${esc(time(trail[0]))}</b></div>` : ''}
+      ${under.length ? `<div><small>Temps sous terre</small><b>${esc(time(under[0]))}</b></div>` : ''}
+    </div>
+    <div class="tags">
+      ${dangers.map(([k,t]) => `<span class="tag warn">${t}</span>`).join('')}
+      ${c.isDiving ? '<span class="tag warn">Passages noyés (plongée)</span>' : ''}
+      ${d.isTouristic ? '<span class="tag ok">Grotte aménagée / touristique</span>' : ''}
+      ${!dangers.length && !c.isDiving ? '<span class="tag">Aucun danger signalé dans la fiche</span>' : ''}
+    </div>
+    <div class="acts">
+      <button id="fTodo">${f?.status === 'todo' ? '★ À faire (retirer)' : '☆ À faire'}</button>
+      <button id="fDone">${f?.status === 'done' ? '✓ Faite (retirer)' : 'Marquer faite'}</button>
+      <button id="cpy">Copier ${esc(ll)}</button>
+      <button id="gpx1">GPX</button>
+      <a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Grottocenter</a>
+      <a href="https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}" target="_blank" rel="noopener">Itinéraire</a>
+      <a href="https://www.geoportail.gouv.fr/carte?c=${d.longitude},${d.latitude}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes" target="_blank" rel="noopener">Géoportail IGN</a>
+      <a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city||'') + ' spéléo')}" target="_blank" rel="noopener">Chercher sur le web</a>
+    </div>
+    ${f ? `<label class="crumb">Ma note<textarea id="note" rows="2" placeholder="Matériel, avec qui, date prévue…">${esc(f.note||'')}</textarea></label>` : ''}
+
+    ${sec('Accès', (d.locations||[]).filter(x=>!x.isDeleted).map(x => card(x.title, x, x.body)))}
+    ${sec('Description', (d.descriptions||[]).filter(x=>!x.isDeleted).map(x => card(x.title, x, x.body)))}
+    ${sec('Fiches d\'équipement', (d.riggings||[]).filter(x=>!x.isDeleted).map(x => `<div class="card"><h4>${esc(x.title||'Équipement')}${flag(x.language)}</h4><div class="meta">${who(x.author)} · ${day(x.dateInscription)}</div>
+      <div style="overflow-x:auto"><table class="rig"><thead><tr><th>Obstacle</th><th>Corde</th><th>Amarrages</th><th>Remarques</th></tr></thead><tbody>${(x.obstacles||[]).map(o => `<tr><td>${esc(o.obstacle)}</td><td>${esc(o.rope)}</td><td>${esc(o.anchor)}</td><td>${esc(o.observation)}</td></tr>`).join('')}</tbody></table></div></div>`))}
+    ${sec('Historique', (d.histories||[]).filter(x=>!x.isDeleted).map(x => card(null, x, x.body)))}
+    ${sec('Commentaires et sorties', ratings.map(x => card(x.title, x, x.body, [x.aestheticism?`intérêt ${x.aestheticism}/10`:'', x.caving?`difficulté ${x.caving}/10`:'', x.approach?`approche ${x.approach}/10`:'', x.eTTrail?`marche ${time(x.eTTrail)}`:'', x.eTUnderground?`sous terre ${time(x.eTUnderground)}`:''].filter(Boolean).join(' · '))))}
+    <section class="s" id="phSec"></section>
+    ${sec('Documents et bibliographie', [...(d.documents||[]), ...(d.caveDocuments||[])].map(doc => `<div class="card"><h4>${esc(doc.title)}</h4><div class="meta">${esc(doc.type||'')}${doc.datePublication?' · '+esc(String(doc.datePublication).slice(0,4)):''}${(doc.authors||[]).length?' · '+doc.authors.map(a=>esc(a.nickname||a.name||'')).join(', '):''}</div>${doc.description?`<div class="body">${md(doc.description)}</div>`:''}<div class="meta"><a href="${GC}/ui/documents/${doc.id}" target="_blank" rel="noopener">Voir sur Grottocenter</a></div></div>`))}
+    <section class="s" id="netSec"></section>
+    <section class="s"><h3>Complétude de la fiche : ${q.total ?? '–'} / 100</h3>
+      ${Object.entries(q.categories||{}).map(([k,v]) => `<div class="qbar"><span style="background:none">${qn[k]||esc(k)}</span><span><i style="width:${+v||0}%"></i></span><b>${+v||0}</b></div>`).join('')}
+      <p class="crumb">Créée par ${who(d.author)} le ${day(d.dateInscription)}${d.reviewer?`, revue par ${who(d.reviewer)} le ${day(d.dateReviewed)}`:''}. Il manque une info ? Tu peux l'ajouter <a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">sur Grottocenter</a>.</p>
+    </section>
+  </div>`;
+  $('xDet').onclick = closeDet;
+  $('heroImg')?.addEventListener('click', () => $('phSec')?.querySelector('figure')?.click());
+  $('fTodo').onclick = () => setFav(d, 'todo');
+  $('fDone').onclick = () => setFav(d, 'done');
+  $('cpy').onclick = e => navigator.clipboard?.writeText(ll).then(() => e.target.textContent = 'Copié', () => {});
+  $('gpx1').onclick = () => download(`${slug(d.name)}.gpx`, gpx([{id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:c.depth, length:c.length, note:f?.note}]));
+  $('note')?.addEventListener('input', e => { favs[d.id].note = e.target.value; store.set('gc-fav', favs); });
+  network(d);
+  sheetPhotos(d, files);
+}
+function sec(title, items){ return items.length ? `<section class="s"><h3>${title} (${items.length})</h3>${items.join('')}</section>` : ''; }
+function card(title, x, body, extra){
+  return `<div class="card">${title?`<h4>${esc(title)}${flag(x.language)}</h4>`:''}<div class="meta">${who(x.author)}${x.dateInscription?' · '+day(x.dateInscription):''}${extra?' · '+esc(extra):''}</div><div class="body">${md(body)}</div></div>`;
+}
+async function network(d){
+  const ids = (d.cave?.entrances||[]).filter(i => i !== d.id);
+  if (!ids.length) return;
+  const el = $('netSec');
+  const known = ids.map(i => all.get(i)).filter(Boolean);
+  el.innerHTML = `<h3>Autres entrées du réseau (${ids.length})</h3>` + ids.map(i => { const e = all.get(i);
+    return `<div class="row" data-id="${i}"><span class="dot" style="background:${color(e?.depth)}"></span><div><b>${e ? esc(e.name) : 'Entrée n°' + i}</b><small>${e ? esc(e.city||'') + ' · ' + km({lat:d.latitude,lng:d.longitude},{lat:e.latitude,lng:e.longitude}).toFixed(1) + ' km' : 'hors de la zone chargée'}</small></div></div>`; }).join('');
+  el.onclick = e => { const r = e.target.closest('.row'); if (r) openDet(+r.dataset.id, true); };
+}
+function closeDet(){ $('det').classList.remove('on'); if (hl){ map.removeLayer(hl); hl = null; } }
+addEventListener('keydown', e => {
+  if ($('lb').classList.contains('on')){ if (e.key === 'Escape') lbClose(); if (e.key === 'ArrowLeft') lbMove(-1); if (e.key === 'ArrowRight') lbMove(1); return; }
+  if (e.key === 'Escape') closeDet();
+});
+
+// ---------- Photos ----------
+const imgCache = store.get('gc-img', {});   // entrance id -> {m, l, full} or 0 (no photo)
+const saveImg = () => store.set('gc-img', imgCache);
+const gcPhoto = f => f && f.thumbnails ? {m: f.thumbnails.medium || f.thumbnails.small || f.completePath, l: f.thumbnails.large || f.completePath, full: f.completePath} : 0;
+async function featured(id){
+  if (id in imgCache) return imgCache[id];
+  const r = await api(`/entrances/${id}/featured-image`);
+  imgCache[id] = gcPhoto(r.featuredFile); saveImg();
+  return imgCache[id];
+}
+const strip = s => s ? String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+const CM = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo|coordinates&iiprop=url|extmetadata&iiextmetadatafilter=Artist|LicenseShortName&iiurlwidth=1000&';
+const cmCache = new Map();
+async function commons(params){
+  if (cmCache.has(params)) return cmCache.get(params);
+  const r = await fetch(CM + params).then(r => r.json());
+  const out = Object.values(r.query?.pages || {}).filter(p => p.imageinfo?.[0]?.thumburl && /\.(jpe?g|png|webp|tiff?)$/i.test(p.title)).map(p => {
+    const i = p.imageinfo[0], m = i.extmetadata || {};
+    return {src: i.thumburl, big: i.thumburl, page: i.descriptionurl, title: p.title.replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' '),
+      lat: p.coordinates?.[0]?.lat, lng: p.coordinates?.[0]?.lon, credit: ['Wikimedia Commons', strip(m.Artist?.value), m.LicenseShortName?.value].filter(Boolean).join(' · ')};
+  });
+  cmCache.set(params, out);
+  return out;
+}
+const caveKw = /grott|gouffre|scialet|aven|cave|cavern|caving|sp[ée]l[ée]o|trou d|puits|baume|balme|perte|r[ée]surgence|ab[iî]me|glaci[èe]re|tanne|creux|igue|stalag|concr[ée]tion|souterrain|karst|cueva|grotta|h[öo]hle/i;
+function niceName(n){
+  n = n.replace(/\[.*?\]/g, '').trim();
+  const m = n.match(/^(.+?)\s*\((.+?)\)\s*$/);
+  return (m ? m[2].split(/\s+ou\s+/)[0] + ' ' + m[1] : n).replace(/\s+/g, ' ').trim();
+}
+function nearest(lat, lng, max){
+  let best = null, bd = max;
+  for (const e of all.values()){ const d = km({lat, lng}, {lat: e.latitude, lng: e.longitude}); if (d < bd){ bd = d; best = e; } }
+  return best;
+}
+function gal(el, list){
+  el.innerHTML = list.map((p, i) => `<figure data-i="${i}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption><b>${esc(p.title)}</b><small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
+  el.onclick = e => { const f = e.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); };
+}
+// lightbox
+let lbList = [], lbI = 0;
+function lightbox(list, i){ lbList = list; lbI = i; showLb(); $('lb').classList.add('on'); $('lbClose').focus(); }
+function showLb(){
+  const p = lbList[lbI];
+  $('lbImg').src = p.big || p.src; $('lbImg').alt = p.title;
+  $('lbCap').innerHTML = `<b>${esc(p.title)}</b><small>${esc(p.credit || '')}${p.page ? ` · <a href="${esc(p.page)}" target="_blank" rel="noopener">source</a>` : ''} · ${lbI + 1} / ${lbList.length}</small>`;
+  $('lbOpen').style.display = p.id ? '' : 'none';
+  $('lbPrev').disabled = $('lbNext').disabled = lbList.length < 2;
+}
+const lbMove = s => { lbI = (lbI + s + lbList.length) % lbList.length; showLb(); };
+const lbClose = () => $('lb').classList.remove('on');
+$('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1); $('lbClose').onclick = lbClose;
+$('lbOpen').onclick = () => { const id = lbList[lbI].id; lbClose(); openDet(id, true); };
+$('lb').addEventListener('click', e => { if (e.target.id === 'lb') lbClose(); });
+
+// photos inside a cave sheet
+async function sheetPhotos(d, files){
+  const el = $('phSec'); if (!el) return;
+  const seen = new Set(), gc = [];
+  const add = (f, title, sub) => { const p = gcPhoto(f); if (!p || seen.has(p.full)) return; seen.add(p.full); gc.push({src: p.m, big: p.l, page: p.full, title, credit: 'Grottocenter' + (sub ? ' · ' + sub : '')}); };
+  if (d.featuredFile) add(d.featuredFile, d.name, 'photo principale');
+  files.forEach(f => add(f, f.doc.title || d.name, f.doc.type || ''));
+  const draw = cm => {
+    const list = [...gc, ...(cm || [])];
+    el.innerHTML = `<h3>Photos et topos (${list.length})</h3>` + (list.length ? '<div class="gal"></div>' : '<p class="crumb">Aucune photo pour cette grotte pour l\'instant.</p>') + (cm === null ? '<p class="crumb">Recherche de photos sur Wikimedia Commons…</p>' : '');
+    if (list.length) gal(el.querySelector('.gal'), list.map(p => ({...p, sub: p.credit.split(' · ')[0]})));
+  };
+  draw(null);
+  let cm = [];
+  try{
+    const [near, named] = await Promise.all([
+      commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=300&ggslimit=40`),
+      commons(`generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent('"' + niceName(d.name) + '"')}`)
+    ]);
+    const s2 = new Set();
+    for (const p of [...near.map(p => ({...p, credit: p.credit + ' · prise à moins de 300 m'})), ...named.map(p => ({...p, credit: p.credit + ' · trouvée par le nom'}))]){
+      if (s2.has(p.page)) continue; s2.add(p.page); cm.push(p);
+    }
+  }catch(e){}
+  if ($('phSec') === el) draw(cm);
+}
+
+// photos tab
+async function loadGcPhotos(){
+  const rows = filtered(), todo = rows.filter(e => !(e.id in imgCache)).sort((a, b) => (b.dataQuality || 0) - (a.dataQuality || 0)).slice(0, 30);
+  const btn = $('gcMore'); btn.disabled = true;
+  let done = 0;
+  const worker = async () => { while (todo.length){ const e = todo.shift(); try{ await featured(e.id); }catch(err){ $('gcInfo').textContent = err.message; todo.length = 0; } done++; btn.textContent = `Chargement… ${done}`; } };
+  await Promise.all([worker(), worker(), worker()]);
+  btn.disabled = false; btn.textContent = 'Charger plus de photos';
+  drawGc(); render();
+}
+function drawGc(){
+  const rows = filtered(), checked = rows.filter(e => e.id in imgCache), withP = checked.filter(e => imgCache[e.id]);
+  $('gcInfo').textContent = `${withP.length} grottes avec photo sur ${checked.length} vérifiées (${rows.length} dans la vue).`;
+  gal($('gcGal'), withP.slice(0, 200).map(e => ({id: e.id, src: imgCache[e.id].m, big: imgCache[e.id].l, page: imgCache[e.id].full, title: e.name, sub: [e.city, e.depth ? '-' + fmt(e.depth) + ' m' : ''].filter(Boolean).join(' · '), credit: 'Grottocenter'})));
+}
+async function loadCmZone(){
+  const c = map.getCenter(), r = Math.min(10000, Math.round(map.distance(c, map.getBounds().getNorthEast())));
+  $('cmInfo').textContent = 'Recherche…';
+  try{
+    const list = (await commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`)).filter(p => caveKw.test(p.title));
+    const out = list.map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, 0.5) : null; return {...p, id: n?.id, sub: n ? 'près de ' + n.name : 'grotte non identifiée'}; });
+    $('cmInfo').textContent = out.length ? `${out.length} photos de grottes dans un rayon de ${(r / 1000).toFixed(1)} km autour du centre de la carte.` : 'Aucune photo de grotte géolocalisée ici. Essaie une autre zone.';
+    gal($('cmGal'), out);
+  }catch(e){ $('cmInfo').textContent = 'Wikimedia Commons ne répond pas pour le moment.'; }
+}
+$('gcMore').onclick = loadGcPhotos;
+$('cmLoad').onclick = loadCmZone;
+
+// ---------- Favs ----------
+function setFav(d, status){
+  const cur = favs[d.id];
+  if (cur?.status === status) delete favs[d.id];
+  else favs[d.id] = {id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:d.cave?.depth, length:d.cave?.length, city:d.city, status, note:cur?.note||'', added:cur?.added||new Date().toISOString(), done: status==='done' ? new Date().toLocaleDateString('fr-FR') : null};
+  store.set('gc-fav', favs);
+  renderFav(); render(); openDet(d.id);
+}
+function renderFav(){
+  const list = Object.values(favs).sort((a,b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
+  $('favN').textContent = list.length ? `(${list.length})` : '';
+  $('favList').innerHTML = list.length ? list.map(f => `<div class="row" data-id="${f.id}"><span class="dot" style="background:${color(f.depth)}"></span><div><b>${f.status==='done'?'✓ ':'★ '}${esc(f.name)}</b><small>${esc(f.city||'')}${f.done?' · faite le '+esc(f.done):''}${f.note?' · '+esc(f.note.slice(0,60)):''}</small></div><div class="n">${f.depth?'-'+fmt(f.depth)+' m':''}</div></div>`).join('')
+    : '<p class="crumb">Aucune grotte pour l\'instant. Ouvre une fiche et clique « À faire » ou « Marquer faite ».</p>';
+}
+$('favList').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) openDet(+r.dataset.id, true); });
+const slug = s => s.normalize('NFD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase() || 'grotte';
+const xml = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function gpx(pts){
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Explorateur de grottes" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+    pts.map(p => `<wpt lat="${p.lat}" lon="${p.lng}"><name>${xml(p.name)}</name><desc>${xml([p.depth?'Prof. '+p.depth+' m':'', p.length?'Dév. '+p.length+' m':'', p.note||''].filter(Boolean).join(' · '))}</desc><link href="${GC}/ui/entrances/${p.id}"><text>Grottocenter</text></link><sym>Cave</sym></wpt>`).join('\n') + '\n</gpx>';
+}
+function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/gpx+xml'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+$('gpxAll').onclick = () => { const l = Object.values(favs); if (l.length) download('mes-grottes.gpx', gpx(l)); };
+$('jsonCopy').onclick = e => navigator.clipboard?.writeText(JSON.stringify(favs)).then(() => e.target.textContent = 'Sauvegarde copiée', () => {});
+$('jsonLoad').onclick = () => { const b = $('jsonBox');
+  if (b.style.display === 'none'){ b.style.display = 'block'; b.focus(); return; }
+  try{ const o = JSON.parse(b.value); if (typeof o !== 'object') throw 0; Object.assign(favs, o); store.set('gc-fav', favs); renderFav(); render(); b.value=''; b.style.display='none'; }
+  catch(e){ b.value = 'Sauvegarde illisible'; } };
+
+// ---------- Tabs ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
+});
+
+// ---------- Search ----------
+async function search(){
+  const q = $('q').value.trim(), box = $('results');
+  if (!q) return;
+  box.style.display = 'block'; box.innerHTML = '<div>Recherche…</div>';
+  const [caves, places] = await Promise.all([
+    api('/advanced-search', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({query:q, entity:'entrances', size:15})}).then(r => r.results||[]).catch(e => { box.innerHTML = `<div>${esc(e.message)}</div>`; return []; }),
+    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => [])
+  ]);
+  box.innerHTML = caves.map(c => `<div data-id="${esc(c.id)}" data-ll="${+c.latitude},${+c.longitude}"><b>${esc(c.name)}</b><small>${esc(c.city||'')}, ${esc(c.country||'')}${c.cave?.depth?' · -'+fmt(c.cave.depth)+' m':''}${c.cave?.length?' · '+fmt(c.cave.length)+' m':''}</small></div>`).join('')
+    + places.map(p => `<div data-ll="${+p.lat},${+p.lon}"><b>Lieu : ${esc(p.display_name.split(',').slice(0,2).join(','))}</b><small>${esc(p.display_name)}</small></div>`).join('')
+    || '<div>Rien trouvé</div>';
+}
+$('go').onclick = search;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); if (e.key === 'Escape') $('results').style.display = 'none'; });
+$('results').addEventListener('click', e => {
+  const r = e.target.closest('[data-ll]'); if (!r) return;
+  $('results').style.display = 'none';
+  const [la, lo] = r.dataset.ll.split(',').map(Number);
+  if (r.dataset.id) openDet(+r.dataset.id, true); else map.flyTo([la, lo], 13);
+});
+document.addEventListener('click', e => { if (!e.target.closest('.grow')) $('results').style.display = 'none'; });
+$('rand').onclick = async () => { try{ const r = await api('/entrances/findRandom'); openDet(+r.id, true); }catch(e){ $('stat').textContent = e.message; } };
+$('me').onclick = () => navigator.geolocation?.getCurrentPosition(p => map.flyTo([p.coords.latitude, p.coords.longitude], 12), () => $('stat').textContent = 'Position indisponible');
+
+renderFav();
+load();
+}
+</script>
+</body>
+</html>
