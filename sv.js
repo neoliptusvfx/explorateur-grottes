@@ -14,7 +14,8 @@ function closestOnSeg(a, b){
 async function query(q){
   const ctrls = MIRRORS.map(() => new AbortController());
   return Promise.any(MIRRORS.map(async (u, i) => {
-    const res = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal});
+    const tm = setTimeout(() => ctrls[i].abort(), 25000);
+    const res = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal}).finally(() => clearTimeout(tm));
     if (!res.ok) throw new Error(res.status);
     const j = await res.json();
     if (!j.elements) throw new Error('empty');
@@ -30,7 +31,9 @@ async function approach(lat, lng){
   if (cache.has(key)) return cache.get(key);
   let road = null, parks = [];
   for (const r of [400, 4000]){
-    const els = await retry(`[out:json][timeout:25];way(around:${r},${o.lat},${o.lng})[highway~"^(${ROADS})$"];out geom;` + (r === 400 ? `nwr(around:4000,${o.lat},${o.lng})[amenity=parking];out center tags 40;` : ''));
+    // bounding boxes are much faster than around: on busy public servers
+    const bb = m => { const a = unproj(o, {x:-m, y:-m}), b = unproj(o, {x:m, y:m}); return `${a.lat.toFixed(5)},${a.lng.toFixed(5)},${b.lat.toFixed(5)},${b.lng.toFixed(5)}`; };
+    const els = await retry(`[out:json][timeout:20];way[highway~"^(${ROADS})$"](${bb(r)});out geom;` + (r === 400 ? `nwr[amenity=parking](${bb(3000)});out center tags 60;` : ''));
     for (const w of els){
       if (w.tags?.amenity === 'parking'){
         const p = {lat: w.lat ?? w.center?.lat, lng: w.lon ?? w.center?.lon};
