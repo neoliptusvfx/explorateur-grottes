@@ -356,7 +356,7 @@ async function sheetPhotos(d, files){
       const imgs = items.filter(i => i.image).map(i => 'File:' + i.image);
       const out = imgs.length ? await commons('titles=' + encodeURIComponent(imgs.join('|'))) : [];
       const cats = [...new Set(items.map(i => i.cat).filter(Boolean))].slice(0, 2);
-      for (const c of cats) out.push(...await commons(`generator=categorymembers&gcmtype=file&gcmlimit=60&gcmtitle=${encodeURIComponent('Category:' + c)}`));
+      for (const c of cats) out.push(...(await commons(`generator=categorymembers&gcmtype=file&gcmlimit=80&gcmtitle=${encodeURIComponent('Category:' + c)}`)).filter(p => sameName(p.title, d.name)));
       push('Wikidata / catégorie Commons', out.map(p => ({...p, sub: 'Commons · ' + (items[0]?.label || 'Wikidata')})), 1);
     }),
     // 3. Commons: only photos naming this cave, and geotagged close to it when they carry a position

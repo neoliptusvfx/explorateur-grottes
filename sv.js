@@ -29,7 +29,8 @@ async function find(lat, lng){
   if (cache.has(key)) return cache.get(key);
   let best = null;
   for (const r of [400, 4000]){
-    const ways = await query(o, r);
+    let ways;
+    for (let k = 0; ; k++){ try{ ways = await query(o, r); break; }catch(e){ if (k >= 2) throw e; await new Promise(z => setTimeout(z, 3000)); } }
     for (const w of ways){
       const pts = (w.geometry || []).map(p => proj(o, {lat: p.lat, lng: p.lon}));
       const pen = w.tags?.highway === 'service' ? 1.6 : 1; // service roads are rarely covered
