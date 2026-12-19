@@ -57,7 +57,7 @@ const catOf = s => (CATS.find(c => c[2].test(s)) || ['other', 'Other'])[0];
 const catName = k => (CATS.find(c => c[0] === k) || [, 'Other'])[1];
 
 // ---------- Data: OpenStreetMap ----------
-const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const QPARTS = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:building"]', '["disused:building"]', '["building"]["abandoned"="yes"]', '["building"]["disused"="yes"]',
   '["abandoned:amenity"]', '["disused:amenity"~"^(hospital|clinic|school|college|university|prison|place_of_worship|theatre|cinema|sanatorium|nursing_home|swimming_pool|townhall|courthouse|casino|fire_station|monastery)$"]',
   '["abandoned:man_made"]', '["abandoned:tourism"]', '["disused:tourism"]', '["abandoned:landuse"]', '["landuse"="brownfield"]',
@@ -67,16 +67,20 @@ const SKIP = /^(name|source|note|fixme|check_date|survey|wikipedia|wikidata|imag
 async function overpass(b, signal){
   const bb = `${b.getSouth().toFixed(5)},${b.getWest().toFixed(5)},${b.getNorth().toFixed(5)},${b.getEast().toFixed(5)}`;
   const q = `[out:json][timeout:30][bbox:${bb}];(${QPARTS.map(p => `nwr${p};`).join('')});out center tags 2500;`;
-  let err;
-  for (const u of OVERPASS){
-    try{
-      const r = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal});
-      if (!r.ok) throw new Error('OSM ' + r.status);
-      const j = await r.json();
-      return j.elements || [];
-    }catch(e){ if (e.name === 'AbortError') throw e; err = e; }
-  }
-  throw err || new Error('OpenStreetMap is not answering');
+  // race the mirrors: first one that answers wins, the others are cancelled
+  const ctrls = OVERPASS.map(() => new AbortController());
+  signal?.addEventListener('abort', () => ctrls.forEach(c => c.abort()));
+  const one = async (u, i) => {
+    if (signal?.aborted || ctrls[i].signal.aborted) throw new DOMException('', 'AbortError');
+    const r = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal});
+    if (!r.ok) throw new Error('OSM ' + r.status);
+    const j = await r.json();
+    if (!j.elements) throw new Error('OSM empty');
+    ctrls.forEach((c, k) => k !== i && c.abort());
+    return j.elements;
+  };
+  try{ return await Promise.any(OVERPASS.map(one)); }
+  catch(e){ if (signal?.aborted) throw new DOMException('', 'AbortError'); throw new Error('OpenStreetMap is not answering'); }
 }
 const statusOf = t => t.historic === 'ruins' || t.building === 'ruins' || t.ruins === 'yes' ? 'Ruins'
   : Object.keys(t).some(k => k.startsWith('abandoned')) || t.abandoned === 'yes' ? 'Abandoned'
@@ -137,20 +141,23 @@ async function load(){
   if (area > 1500){ $('zoomMsg').hidden = false; render(); return; }
   $('zoomMsg').hidden = true;
   if (loaded && loaded.contains(b)){ render(); return; }
-  const q = b.pad(.25);
+  const q = b.pad(.1);
   ctrl?.abort(); ctrl = new AbortController(); loading = true;
   $('hudCount').textContent = 'Loading OpenStreetMap'; $('stat').textContent = 'Loading';
   const t0 = Date.now(), tick = setInterval(() => { if (loading) $('hudCount').textContent = `Loading OpenStreetMap ${Math.round((Date.now()-t0)/1000)} s`; }, 1000);
-  const [osm, wd] = await Promise.allSettled([overpass(q, ctrl.signal), wikidataBox(q)]);
+  const addWd = list => list.forEach(w => {
+    const hit = [...all.values()].find(o => o.qid === w.qid && o.src === 'OSM');
+    if (hit) all.set(hit.id, {...hit, file: hit.file || w.file, ccat: w.ccat, wp: hit.wp || w.wp, type: w.type, start: w.start, end: w.end, name: hit.name || w.name});
+    else if (!all.has(w.id)) all.set(w.id, w);
+  });
+  const wdP = wikidataBox(q).then(l => { addWd(l); render(); return l; });
+  const [osm, wd] = await Promise.allSettled([overpass(q, ctrl.signal), wdP]);
   clearInterval(tick);
   if (osm.reason?.name === 'AbortError') return;
   loading = false;
-  const byQ = new Map();
-  if (osm.status === 'fulfilled') osm.value.map(fromOsm).filter(Boolean).forEach(o => { all.set(o.id, {...all.get(o.id), ...o}); if (o.qid) byQ.set(o.qid, o.id); });
-  if (wd.status === 'fulfilled') wd.value.forEach(w => {
-    const hit = byQ.get(w.qid) || [...all.values()].find(o => o.qid === w.qid && o.src === 'OSM')?.id;
-    if (hit){ const o = all.get(hit); all.set(hit, {...o, file: o.file || w.file, ccat: w.ccat, wp: o.wp || w.wp, type: w.type, start: w.start, end: w.end, name: o.name || w.name}); }
-    else all.set(w.id, w);
+  if (osm.status === 'fulfilled') osm.value.map(fromOsm).filter(Boolean).forEach(o => {
+    all.set(o.id, {...all.get(o.id), ...o});
+    if (o.qid && all.has(o.qid)){ const w = all.get(o.qid); all.delete(o.qid); all.set(o.id, {...all.get(o.id), file: o.file || w.file, ccat: w.ccat, wp: o.wp || w.wp, type: w.type, start: w.start, end: w.end, name: o.name || w.name}); }
   });
   if (osm.status === 'fulfilled') loaded = q;
   render();
