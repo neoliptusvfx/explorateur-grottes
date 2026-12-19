@@ -316,6 +316,11 @@ async function wikidata(where, limit){
 const near = (lat, lng, r) => `SERVICE wikibase:around { ?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point(${lng} ${lat})"^^geo:wktLiteral; wikibase:radius "${r}". }`;
 const fileKey = p => decodeURIComponent((p.page || p.src || '').split('/').pop()).replace(/^File:/, '').replace(/_/g, ' ').toLowerCase();
 
+// a photo belongs to a site only if its title carries a distinctive word of the site name
+const GENERIC = new Set('grotte grottes gouffre gouffres scialet scialets aven avens trou trous puits abime abimes baume balme cave caves cavern cueva grotta hohle perte pertes resurgence source tanne creux igue glaciere reseau entree entrees galerie salle chateau ancien ancienne anciens gare usine eglise chapelle maison ferme batiment fort tour moulin hopital ecole centrale mine mines carriere hotel camp village ruine ruines abandonne abandonnee route chemin pont saint sainte mont col lac pic dent roche rocher les des del della with from near avec dans sous sur pour vers ouest nord est sud'.split(' '));
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nameWords = n => [...new Set(norm(n).replace(/\[.*?\]|\(|\)/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !GENERIC.has(w) && !/^\d+$/.test(w)))];
+const sameName = (title, ...names) => { const t = norm(title); return names.some(n => nameWords(n).some(w => t.includes(w))); };
 async function sheetPhotos(d, files){
   const el = $('phSec'); if (!el) return;
   const groups = [], seen = new Set();
@@ -326,7 +331,7 @@ async function sheetPhotos(d, files){
     if ($('phSec') !== el) return;
     const list = groups.flatMap(g => g[1]);
     el.innerHTML = groups.map(([label, items]) => `<p class="lab mut" style="margin:16px 0 8px">${esc(label)} · ${items.length}</p><div class="gal" data-g="${esc(label)}"></div>`).join('')
-      + `<p class="lab mut" style="margin-top:12px">${pending ? 'Recherche d’autres photos' : list.length ? `${list.length} images. Les photos proches ou au même nom peuvent montrer une grotte voisine.` : 'Aucune photo trouvée pour cette grotte'}</p>`;
+      + `<p class="lab mut" style="margin-top:12px">${pending ? 'Recherche d’autres photos' : list.length ? `${list.length} images de cette grotte` : 'Aucune photo trouvée pour cette grotte'}</p>`;
     let off = 0;
     el.querySelectorAll('.gal').forEach((g, i) => { const items = groups[i][1], o = off; off += items.length;
       g.innerHTML = items.map((p, j) => `<figure data-i="${o + j}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
@@ -343,35 +348,25 @@ async function sheetPhotos(d, files){
   // 1. Grottocenter: this entrance
   push('Grottocenter', [d.featuredFile && gcItem(d.featuredFile, d.name, 'photo principale'), ...files.map(f => gcItem(f, f.doc.title || d.name, f.doc.type || ''))].filter(Boolean), 0);
   draw();
-  const name = niceName(d.name), net = d.cave?.name ? niceName(d.cave.name) : '';
+  const name = niceName(d.name);
   await Promise.all([
-    // 2. Wikidata item(s) for this cave: main image + whole Commons category
+    // 2. Wikidata item for this very cave: close by AND same name, then its image and Commons category
     step(async () => {
-      const items = (await wikidata(near(d.latitude, d.longitude, 1.5), 10));
+      const items = (await wikidata(near(d.latitude, d.longitude, .3), 10)).filter(i => sameName(i.label, d.name, d.cave?.name || ''));
       const imgs = items.filter(i => i.image).map(i => 'File:' + i.image);
       const out = imgs.length ? await commons('titles=' + encodeURIComponent(imgs.join('|'))) : [];
-      const cats = [...new Set(items.map(i => i.cat).filter(Boolean))].slice(0, 3);
+      const cats = [...new Set(items.map(i => i.cat).filter(Boolean))].slice(0, 2);
       for (const c of cats) out.push(...await commons(`generator=categorymembers&gcmtype=file&gcmlimit=60&gcmtitle=${encodeURIComponent('Category:' + c)}`));
       push('Wikidata / catégorie Commons', out.map(p => ({...p, sub: 'Commons · ' + (items[0]?.label || 'Wikidata')})), 1);
     }),
-    // 3. Other entrances of the same network (Grottocenter)
+    // 3. Commons: only photos naming this cave, and geotagged close to it when they carry a position
     step(async () => {
-      const ids = (d.cave?.entrances || []).filter(i => i !== d.id).slice(0, 8);
-      const out = [];
-      for (const i of ids){ try{ const p = await featured(i); if (p) out.push({key: p.full, src: p.m, big: p.l, page: p.full, title: all.get(i)?.name || 'Entrée ' + i, sub: 'Même réseau', credit: 'Grottocenter', id: i}); }catch(e){ break; } }
-      push('Autres entrées du réseau', out, 2);
-    }),
-    // 4. Commons: geotagged close by, and by name
-    step(async () => {
-      const [close, wide, byName, byNet] = await Promise.all([
-        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=300&ggslimit=50`),
-        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=1500&ggslimit=100`),
-        commons(`generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent('"' + name + '"')}`),
-        net && net !== name ? commons(`generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent('"' + net + '"')}`) : []
+      const [close, byName] = await Promise.all([
+        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${d.latitude}|${d.longitude}&ggsradius=500&ggslimit=100`),
+        commons(`generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=${encodeURIComponent('"' + name + '"')}`)
       ]);
-      push('Commons · même nom', [...byName, ...byNet].map(p => ({...p, sub: 'Commons · même nom'})), 3);
-      push('Commons · à moins de 300 m', close.map(p => ({...p, sub: 'Commons · à moins de 300 m'})), 4);
-      push('Commons · photos de grotte à moins de 1,5 km', wide.filter(p => caveKw.test(p.title)).map(p => ({...p, sub: 'Commons · à moins de 1,5 km'})), 5);
+      const here = p => p.lat == null || km({lat:d.latitude, lng:d.longitude}, {lat:p.lat, lng:p.lng}) < 1;
+      push('Commons · cette grotte', [...close, ...byName].filter(p => sameName(p.title, d.name) && here(p)).map(p => ({...p, sub: 'Commons · nom de la grotte'})), 3);
     })
   ]);
   draw();
@@ -408,7 +403,7 @@ async function loadCmZone(){
     }
     const seenK = new Set();
     const out = [...wdImgs, ...geo.filter(p => caveKw.test(p.title))].filter(p => { const k = fileKey(p); if (seenK.has(k)) return false; seenK.add(k); return true; })
-      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .5) : null; return {...p, id:n?.id, sub: n ? 'près de ' + n.name : 'grotte absente de la carte'}; });
+      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .15) : null; return {...p, id:n?.id, sub: n ? 'près de ' + n.name : 'grotte absente de la carte'}; });
     $('cmInfo').textContent = out.length ? `${out.length} photos de grottes dans cette zone (Wikidata + Commons)` : 'Aucune photo géolocalisée ici. Essaie une autre zone.';
     gal($('cmGal'), out);
   }catch(e){ $('cmInfo').textContent = 'Wikimedia Commons ne répond pas. Réessaie plus tard.'; }

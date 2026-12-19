@@ -36,8 +36,8 @@ let current = null;
 
 const all = new Map();
 let favs = store.get('ux-fav', {});
-const imgCache = store.get('ux-img', {});
-const saveImg = () => { const k = Object.keys(imgCache); if (k.length > 1500) k.slice(0, 500).forEach(x => delete imgCache[x]); store.set('ux-img', imgCache); };
+const imgCache = store.get('ux-img2', {});
+const saveImg = () => { const k = Object.keys(imgCache); if (k.length > 1500) k.slice(0, 500).forEach(x => delete imgCache[x]); store.set('ux-img2', imgCache); };
 
 // ---------- Categories ----------
 const CATS = [
@@ -325,6 +325,11 @@ function gal(el, list){
   el.innerHTML = list.map((p, i) => `<figure data-i="${i}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
   el.onclick = ev => { const f = ev.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); };
 }
+// a photo belongs to a site only if its title carries a distinctive word of the site name
+const GENERIC = new Set('grotte grottes gouffre gouffres scialet scialets aven avens trou trous puits abime abimes baume balme cave caves cavern cueva grotta hohle perte pertes resurgence source tanne creux igue glaciere reseau entree entrees galerie salle chateau ancien ancienne anciens gare usine eglise chapelle maison ferme batiment fort tour moulin hopital ecole centrale mine mines carriere hotel camp village ruine ruines abandonne abandonnee route chemin pont saint sainte mont col lac pic dent roche rocher les des del della with from near avec dans sous sur pour vers ouest nord est sud'.split(' '));
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nameWords = n => [...new Set(norm(n).replace(/\[.*?\]|\(|\)/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !GENERIC.has(w) && !/^\d+$/.test(w)))];
+const sameName = (title, ...names) => { const t = norm(title); return names.some(n => nameWords(n).some(w => t.includes(w))); };
 async function sheetInfo(e){
   const id = e.id, t = e.tags || {};
   // Wikidata details for OSM objects linked to an item (image, category, article)
@@ -377,12 +382,13 @@ async function sheetInfo(e){
       for (const c of [...new Set(cats)]) push('Catégorie Commons', (await commons(`generator=categorymembers&gcmtype=file&gcmlimit=80&gcmtitle=${encodeURIComponent('Category:' + c)}`)).map(p => ({...p, sub: 'Commons · ' + c})));
     }),
     step(async () => {
+      if (!name) return;
       const [close, byName] = await Promise.all([
-        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${e.lat}|${e.lng}&ggsradius=150&ggslimit=50`),
-        name && name.length > 5 ? commons(`generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent('"' + name + '"')}`) : []
+        commons(`generator=geosearch&ggsnamespace=6&ggscoord=${e.lat}|${e.lng}&ggsradius=300&ggslimit=100`),
+        name.length > 5 ? commons(`generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=${encodeURIComponent('"' + name + '"')}`) : []
       ]);
-      push('Commons · même nom', byName.map(p => ({...p, sub: 'Commons · même nom'})));
-      push('Commons · à moins de 150 m', close.sort((a, b) => urbexKw.test(b.title) - urbexKw.test(a.title)).map(p => ({...p, sub: 'Commons · à moins de 150 m'})));
+      const here = p => p.lat == null || km(e, {lat:p.lat, lng:p.lng}) < .6;
+      push('Commons · ce site', [...close, ...byName].filter(p => sameName(p.title, name) && here(p)).map(p => ({...p, sub: 'Commons · nom du site'})));
     })
   ]);
   draw();
@@ -416,7 +422,7 @@ async function loadCmZone(){
   const b = $('cmLoad'); b.setAttribute('aria-busy', 'true');
   try{
     const geo = await commons(`generator=geosearch&ggsnamespace=6&ggscoord=${c.lat.toFixed(5)}|${c.lng.toFixed(5)}&ggsradius=${r}&ggslimit=500`);
-    const out = geo.filter(p => urbexKw.test(p.title)).map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .15) : null; return {...p, id:n?.id, sub: n ? 'près de ' + label(n) : 'absent de la carte'}; });
+    const out = geo.filter(p => urbexKw.test(p.title)).map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .08) : null; return {...p, id:n?.id, sub: n ? 'près de ' + label(n) : 'absent de la carte'}; });
     $('cmInfo').textContent = out.length ? `${out.length} photos de lieux abandonnés autour (sur ${geo.length} géolocalisées)` : 'Aucune photo correspondante ici. Essaie une autre zone.';
     gal($('cmGal'), out);
   }catch(err){ $('cmInfo').textContent = 'Wikimedia Commons ne répond pas. Réessaie plus tard.'; }
