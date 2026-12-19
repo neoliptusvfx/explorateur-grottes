@@ -196,6 +196,7 @@ async function openDet(id, fly){
       ${d.isSensitive ? '<span class="lab w">Site sensible : la position peut être volontairement approximative</span>' : ''}
       <div class="links"><button id="cpy">Copier</button><a href="${geo.apple(d.latitude, d.longitude, d.name)}" target="_blank" rel="noopener">Plans</a><a href="${geo.gmaps(d.latitude, d.longitude)}" target="_blank" rel="noopener">Google Maps</a><a href="${geo.ign(d.latitude, d.longitude)}" target="_blank" rel="noopener">Carte IGN</a><button id="gpx1">GPX</button></div>
     </div>
+    <div class="start" id="brgmSec"></div>
     <div class="start" id="goStart"></div>
     <div class="acts2 goacts">
       <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">En voiture</span><span class="nl-btn__ar"><i>→</i></span></a>
@@ -208,7 +209,7 @@ async function openDet(id, fly){
       : `<p class="empty" style="padding:8px 0">Aucun accès décrit sur Grottocenter. Pars du parking ci-dessus avec la carte IGN, et pense à compléter la fiche.</p>`}`;
   const secs = [
     ['go', 'Y aller', [goHtml]],
-    ['desc', 'Description', live(d.descriptions || []).map(x => card(x.title, x, x.body))],
+    ['desc', 'Description', [...live(d.descriptions || []).map(x => card(x.title, x, x.body)), '<div id="wpCave"></div>']],
     ['rig', 'Équipement', live(d.riggings || []).map(x => `<div class="card"><h3>${esc(x.title || 'Équipement')}</h3><div class="meta">${who(x.author)} · ${day(x.dateInscription)}</div><div class="scroll"><table class="rig"><thead><tr><th>Obstacle</th><th>Corde</th><th>Amarrages</th><th>Remarques</th></tr></thead><tbody>${(x.obstacles || []).map(o => `<tr><td>${esc(o.obstacle)}</td><td>${esc(o.rope)}</td><td>${esc(o.anchor)}</td><td>${esc(o.observation)}</td></tr>`).join('')}</tbody></table></div></div>`)],
     ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Recherche de photos</p></div>']],
     ['logs', 'Comptes rendus', coms.map(x => card(x.title, x, x.body, [x.aestheticism && `note ${x.aestheticism}/10`, x.caving && `difficulté ${x.caving}/10`, x.eTTrail && `marche ${time(x.eTTrail)}`, x.eTUnderground && `sous terre ${time(x.eTUnderground)}`].filter(Boolean).join(' · ')))],
@@ -253,6 +254,8 @@ async function openDet(id, fly){
   box.querySelector('.dnav').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   network(d);
   approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: d.latitude, lng: d.longitude, isCurrent: () => current === id, onFound: r => showApproach(d.latitude, d.longitude, r)});
+  brgmCheck(d, () => current === id);
+  caveWiki(d, () => current === id);
   sheetPhotos(d, files);
 }
 const card = (title, x, body, extra) => `<div class="card">${title ? `<h3>${esc(title)}</h3>` : ''}<div class="meta">${who(x.author)}${x.dateInscription ? ' · ' + day(x.dateInscription) : ''}${extra ? ' · ' + esc(extra) : ''}${x.language && x.language !== 'fra' ? ' · ' + esc(x.language) : ''}</div><div class="body">${md(body)}</div></div>`;
@@ -340,12 +343,12 @@ $('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1); $
 const WD = 'https://query.wikidata.org/sparql?format=json&query=';
 const wdCache = new Map();
 async function wikidata(where, limit){
-  const q = `SELECT ?item ?itemLabel ?image ?cat ?coord WHERE { ${where} ?item wdt:P31/wdt:P279* wd:Q35509. OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT ${limit}`;
+  const q = `SELECT ?item ?itemLabel ?image ?cat ?coord ?article WHERE { ${where} ?item wdt:P31/wdt:P279* wd:Q35509. OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} OPTIONAL{?article schema:about ?item; schema:isPartOf <https://fr.wikipedia.org/>} SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT ${limit}`;
   if (wdCache.has(q)) return wdCache.get(q);
   const r = await fetch(WD + encodeURIComponent(q)).then(r => r.json());
   const out = (r.results?.bindings || []).map(b => {
     const pt = b.coord?.value.match(/Point\(([-\d.]+) ([-\d.]+)\)/);
-    return {label: b.itemLabel?.value, image: b.image ? decodeURIComponent(b.image.value.split('/FilePath/')[1]) : null, cat: b.cat?.value, lng: pt ? +pt[1] : null, lat: pt ? +pt[2] : null};
+    return {article: b.article?.value, label: b.itemLabel?.value, image: b.image ? decodeURIComponent(b.image.value.split('/FilePath/')[1]) : null, cat: b.cat?.value, lng: pt ? +pt[1] : null, lat: pt ? +pt[2] : null};
   });
   wdCache.set(q, out);
   return out;
@@ -353,6 +356,30 @@ async function wikidata(where, limit){
 const near = (lat, lng, r) => `SERVICE wikibase:around { ?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point(${lng} ${lat})"^^geo:wktLiteral; wikibase:radius "${r}". }`;
 const fileKey = p => decodeURIComponent((p.page || p.src || '').split('/').pop()).replace(/^File:/, '').replace(/_/g, ' ').toLowerCase();
 
+// cross-check with the French national cavity inventory (BRGM): a second, independent GPS point
+async function brgmCheck(d, isCur){
+  try{
+    const l = (await geo.cavites(d.latitude, d.longitude, 600)).filter(x => x.type === 'naturelle' && x.latitude);
+    if (!isCur() || !l.length) return;
+    const o = {lat:+d.latitude, lng:+d.longitude};
+    l.forEach(x => { x.d = km(o, {lat:+x.latitude, lng:+x.longitude}) * 1000; x.same = sameName(x.nom, d.name, d.cave?.name || ''); });
+    l.sort((a, b) => (b.same - a.same) || a.d - b.d);
+    const x = l[0];
+    if (!x.same && x.d > 150) return;
+    $('brgmSec').innerHTML = `<div class="st"><span class="lab mut">Inventaire national BRGM${x.same ? '' : ' · nom différent'}</span><b>${esc(geo.nice(x.nom))} · ${(+x.latitude).toFixed(6)}, ${(+x.longitude).toFixed(6)}</b><span class="lab soft">${Math.round(x.d)} m du point Grottocenter · repérage : ${esc(x.reperage_geo || 'non précisé')} · <a href="${geo.gmaps(x.latitude, x.longitude)}" target="_blank" rel="noopener">voir ce point</a></span></div>`;
+  }catch(e){}
+}
+// French Wikipedia article of the matching Wikidata item
+async function caveWiki(d, isCur){
+  try{
+    const it = (await wikidata(near(d.latitude, d.longitude, .3), 10)).find(i => i.article && sameName(i.label, d.name, d.cave?.name || ''));
+    if (!it || !isCur()) return;
+    const t = decodeURIComponent(it.article.split('/wiki/')[1]);
+    const s = await fetch(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`).then(r => r.json());
+    if (!isCur() || !s.extract || !$('wpCave')) return;
+    $('wpCave').innerHTML = `<div class="card"><h3>${esc(s.title)}</h3><div class="meta">Wikipédia</div><div class="body">${esc(s.extract)}</div><div class="links" style="margin:8px 0 0"><a href="${esc(it.article)}" target="_blank" rel="noopener">Lire l’article</a></div></div>`;
+  }catch(e){}
+}
 // a photo belongs to a site only if its title carries a distinctive word of the site name
 const GENERIC = new Set('grotte grottes gouffre gouffres scialet scialets aven avens trou trous puits abime abimes baume balme cave caves cavern cueva grotta hohle perte pertes resurgence source tanne creux igue glaciere reseau entree entrees galerie salle chateau ancien ancienne anciens gare usine eglise chapelle maison ferme batiment fort tour moulin hopital ecole centrale mine mines carriere hotel camp village ruine ruines abandonne abandonnee route chemin pont saint sainte mont col lac pic dent roche rocher les des del della with from near avec dans sous sur pour vers ouest nord est sud'.split(' '));
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

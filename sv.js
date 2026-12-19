@@ -81,7 +81,25 @@ const drive = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=
 const dist = d => d < 1000 ? d + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dms = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d - m / 60) * 3600).toFixed(1); return `${d}°${String(m).padStart(2, '0')}'${s.padStart(4, '0')}"${v >= 0 ? pos : neg}`; };
+// French national inventory of underground cavities (BRGM / Géorisques): natural caves, mines, underground quarries, civil and military works
+const gcache = new Map();
+async function cavites(lat, lng, radius){
+  const key = `${(+lat).toFixed(3)},${(+lng).toFixed(3)},${radius}`;
+  if (gcache.has(key)) return gcache.get(key);
+  const out = [];
+  for (let page = 1; page <= 4; page++){
+    const r = await fetch(`https://georisques.gouv.fr/api/v1/cavites?latlon=${(+lng).toFixed(5)},${(+lat).toFixed(5)}&rayon=${Math.round(radius)}&page_size=500&page=${page}`);
+    if (!r.ok) break;
+    const j = await r.json();
+    out.push(...(j.data || []));
+    if (!j.total_pages || page >= j.total_pages) break;
+  }
+  gcache.set(key, out);
+  return out;
+}
+const nice = n => String(n || '').replace(/(^|[\s'-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
 window.geo = {
+  cavites, nice,
   dms: (lat, lng) => `${dms(+lat, 'N', 'S')} ${dms(+lng, 'E', 'O')}`,
   dist, drive, sv,
   apple: (lat, lng, name) => `https://maps.apple.com/?ll=${(+lat).toFixed(6)},${(+lng).toFixed(6)}&q=${encodeURIComponent(name || 'Point')}`,

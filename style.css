@@ -254,3 +254,7 @@ button,input,select{font:inherit;color:inherit}
 .goacts{margin-top:12px;grid-template-columns:1fr}
 .gh{margin:28px 0 0;font:500 12px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .pmk{display:flex!important;align-items:center;justify-content:center;background:var(--ink);color:var(--ground);border:2px solid var(--ground);font:700 12px/1 var(--mono)}
+@media (max-width:480px){
+  .mode a{padding:0 7px;font-size:10px;letter-spacing:.08em}
+  #rand{display:none}
+}

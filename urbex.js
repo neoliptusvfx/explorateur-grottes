@@ -6,6 +6,8 @@ const store = {
   get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
 };
+const MINES = window.MODE === 'mines';
+const M = MINES ? {k:'mn-', name:'Index Mines', web:' mine', gpx:'saved-mines.gpx'} : {k:'ux-', name:'Urbex Index', web:' urbex', gpx:'saved-urbex.gpx'};
 const mobile = () => matchMedia('(max-width:820px)').matches;
 const km = (a, b) => { const t = Math.PI/180, dl = (b.lat-a.lat)*t, dn = (b.lng-a.lng)*t;
   const x = Math.sin(dl/2)**2 + Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2; return 12742*Math.asin(Math.sqrt(x)); };
@@ -22,29 +24,30 @@ const base = {
   'Satellite': L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri'}), L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:19})]),
   'IGN nuit': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
 };
-const view = store.get('ux-view', {c:[45.19, 5.72], z:13});
-const layerName = store.get('ux-layer2', 'Satellite');
+const view = store.get(M.k + 'view', {c:[45.19, 5.72], z:13});
+const layerName = store.get(M.k + 'layer2', 'Satellite');
 const coarse = matchMedia('(pointer:coarse)').matches;
 const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Satellite']]});
 const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
 setMode(base[layerName] || base['Satellite']);
-map.on('baselayerchange', e => { setMode(e.layer); store.set('ux-layer2', e.name); });
+map.on('baselayerchange', e => { setMode(e.layer); store.set(M.k + 'layer2', e.name); });
 L.control.layers(base, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
 let current = null;
 
 const all = new Map();
-let favs = store.get('ux-fav', {});
-const imgCache = store.get('ux-img2', {});
-const saveImg = () => { const k = Object.keys(imgCache); if (k.length > 1500) k.slice(0, 500).forEach(x => delete imgCache[x]); store.set('ux-img2', imgCache); };
+let favs = store.get(M.k + 'fav', {});
+const imgCache = store.get(M.k + 'img2', {});
+const saveImg = () => { const k = Object.keys(imgCache); if (k.length > 1500) k.slice(0, 500).forEach(x => delete imgCache[x]); store.set(M.k + 'img2', imgCache); };
 
 // ---------- Categories ----------
-const CATS = [
+const CATS_UX = [
   ['military', 'Militaire', /military|bunker|blockhaus|historic=fort|=battery|=barracks|casemate|caserne|militaire|batterie/],
   ['hospital', 'Hôpital', /hospital|clinic|sanatorium|nursing_home|preventorium|asylum|psychiatr|hôpital|hopital|clinique/],
   ['religious', 'Religieux', /place_of_worship|church|chapel|monastery|convent|cathedral|abbey|religion=|église|eglise|chapelle|couvent|abbaye|monastère|prieuré/],
   ['school', 'École', /school|college|university|kindergarten|école|ecole|collège|lycée/],
+  ['under', 'Souterrain', /ouvrage civil|souterrain|aqueduc|cave=cellar/],
   ['railway', 'Ferroviaire', /railway|station|=train|tunnel|gare|ferroviaire|halte/],
   ['mine', 'Mine', /adit|mineshaft|=mine|quarry|mining|carrière|minière|mine /],
   ['castle', 'Château', /castle|chateau|château|manor|=fort|tower|château|manoir|fortification/],
@@ -53,16 +56,27 @@ const CATS = [
   ['house', 'Maison', /house|residential|farm|barn|apartments|villa|detached|cabin|hut|shed|building=yes|village|ghost town|maison|ferme|village|hameau/],
   ['ruins', 'Ruines', /ruin/],
 ];
+const CATS_MN = [
+  ['shaft', 'Puits', /mineshaft|mine_shaft|puits/],
+  ['adit', 'Galerie', /adit|mine_adit|galerie|tunnel/],
+  ['quarry', 'Carrière', /quarry|carri[eè]re|ardoisi[eè]re|marbri[eè]re/],
+  ['visit', 'Visitable', /tourism|museum|attraction|mus[ée]e|visite/],
+  ['mine', 'Mine', /mine|mining|mini[eè]re|houill|charbon|plomb|argent|fer |cuivre|uranium|or |exploitation/],
+];
+const CATS = MINES ? CATS_MN : CATS_UX;
 const catOf = s => (CATS.find(c => c[2].test(s)) || ['other', 'Autre'])[0];
 const catName = k => (CATS.find(c => c[0] === k) || [, 'Autre'])[1];
 
 // ---------- Data: OpenStreetMap ----------
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-const QPARTS = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:building"]', '["disused:building"]', '["building"]["abandoned"="yes"]', '["building"]["disused"="yes"]',
+const QPARTS_UX = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:building"]', '["disused:building"]', '["building"]["abandoned"="yes"]', '["building"]["disused"="yes"]',
   '["abandoned:amenity"]', '["disused:amenity"~"^(hospital|clinic|school|college|university|prison|place_of_worship|theatre|cinema|sanatorium|nursing_home|swimming_pool|townhall|courthouse|casino|fire_station|monastery)$"]',
   '["abandoned:man_made"]', '["abandoned:tourism"]', '["disused:tourism"]', '["abandoned:landuse"]', '["landuse"="brownfield"]',
   '["abandoned:railway"="station"]', '["disused:railway"="station"]', '["military"="bunker"]', '["building"="bunker"]', '["man_made"~"^(adit|mineshaft)$"]',
   '["abandoned:military"]', '["disused:military"]'];
+const QPARTS_MN = ['["man_made"~"^(adit|mineshaft)$"]', '["historic"~"^(mine|mine_shaft|mine_adit|mining)$"]', '["disused:man_made"~"^(adit|mineshaft)$"]', '["abandoned:man_made"~"^(adit|mineshaft)$"]',
+  '["abandoned:landuse"="quarry"]', '["disused:landuse"="quarry"]', '["landuse"="quarry"]["disused"="yes"]', '["landuse"="quarry"]["abandoned"="yes"]', '["historic"="quarry"]', '["tourism"]["historic"~"mine"]', '["natural"="cave_entrance"]["cave"~"mine|artificial"]'];
+const QPARTS = MINES ? QPARTS_MN : QPARTS_UX;
 const SKIP = /^(name|source|note|fixme|check_date|survey|wikipedia|wikidata|image|wikimedia_commons|addr:|ref:|start_date|end_date|description|website|url|heritage|alt_name|old_name|contact)/;
 async function overpass(b, signal){
   const bb = `${b.getSouth().toFixed(5)},${b.getWest().toFixed(5)},${b.getNorth().toFixed(5)},${b.getEast().toFixed(5)}`;
@@ -87,7 +101,7 @@ async function overpass(b, signal){
     await new Promise(r => setTimeout(r, 5000));
   }
 }
-const statusOf = t => t.historic === 'ruins' || t.building === 'ruins' || t.ruins === 'yes' ? 'En ruine'
+const statusOf = t => MINES ? (t.tourism || /museum|attraction/.test(t.tourism || '') ? 'Visitable' : Object.keys(t).some(k => k.startsWith('abandoned')) || t.abandoned === 'yes' ? 'Abandonnée' : Object.keys(t).some(k => k.startsWith('disused')) || t.disused === 'yes' ? 'Désaffectée' : t.historic ? 'Historique' : '') : t.historic === 'ruins' || t.building === 'ruins' || t.ruins === 'yes' ? 'En ruine'
   : Object.keys(t).some(k => k.startsWith('abandoned')) || t.abandoned === 'yes' ? 'Abandonné'
   : Object.keys(t).some(k => k.startsWith('disused')) || t.disused === 'yes' ? 'Désaffecté'
   : t.landuse === 'brownfield' ? 'Friche' : t.military === 'bunker' || t.building === 'bunker' ? 'Bunker' : '';
@@ -114,7 +128,7 @@ const qidOf = u => u?.split('/').pop();
 const fileOf = u => u ? decodeURIComponent(u.split('/').pop()).replace(/_/g, ' ') : '';
 async function wikidataBox(b){
   const rows = await sparql(`SELECT ?item ?itemLabel ?image ?cat ?coord ?state ?typeLabel ?article ?start ?end WHERE { ${wdBox(b)}
-    { ?item wdt:P5817 ?state. VALUES ?state {wd:Q11639308 wd:Q104664889 wd:Q56557159 wd:Q896586} } UNION { ?item wdt:P31 ?ty. VALUES ?ty {wd:Q109607 wd:Q74047} }
+    ${MINES ? '?item wdt:P31/wdt:P279* ?ty. VALUES ?ty {wd:Q820477 wd:Q188040} OPTIONAL{?item wdt:P5817 ?state}' : '{ ?item wdt:P5817 ?state. VALUES ?state {wd:Q11639308 wd:Q104664889 wd:Q56557159 wd:Q896586} } UNION { ?item wdt:P31 ?ty. VALUES ?ty {wd:Q109607 wd:Q74047} }'}
     OPTIONAL{?item wdt:P18 ?image} OPTIONAL{?item wdt:P373 ?cat} OPTIONAL{?item wdt:P31 ?type}
     OPTIONAL{?item wdt:P571 ?start} OPTIONAL{?item wdt:P576 ?end} OPTIONAL{?item wdt:P3999 ?end}
     OPTIONAL{?article schema:about ?item; schema:isPartOf <https://fr.wikipedia.org/>}
@@ -134,7 +148,7 @@ async function wikidataBox(b){
     out.set(qid, o);
   }
   return [...out.values()].map(o => { const ty = [...o.types].join(', ');
-    return {...o, type: ty, status: o.status || (/ruine|ruin/i.test(ty) ? 'En ruine' : 'Abandonné'), cat: catOf((ty + ' ' + o.name).toLowerCase()), name: /^Q\d+$/.test(o.name) ? '' : o.name}; });
+    return {...o, type: ty, status: o.status || (MINES ? '' : /ruine|ruin/i.test(ty) ? 'En ruine' : 'Abandonné'), cat: catOf((ty + ' ' + o.name).toLowerCase()), name: /^Q\d+$/.test(o.name) ? '' : o.name}; });
 }
 
 // ---------- Loading ----------
@@ -142,7 +156,7 @@ let loaded = null, timer, ctrl, loading = false;
 async function load(){
   const b = map.getBounds(), c = map.getCenter();
   const area = (b.getNorth()-b.getSouth())*111 * (b.getEast()-b.getWest())*111*Math.cos(c.lat*Math.PI/180);
-  store.set('ux-view', {c:[c.lat, c.lng], z:map.getZoom()});
+  store.set(M.k + 'view', {c:[c.lat, c.lng], z:map.getZoom()});
   if (area > 1500){ $('zoomMsg').hidden = false; render(); return; }
   $('zoomMsg').hidden = true;
   if (loaded && loaded.contains(b)){ render(); return; }
@@ -156,13 +170,23 @@ async function load(){
     else if (!all.has(w.id)) all.set(w.id, w);
   });
   const wdP = wikidataBox(q).then(l => { addWd(l); render(); return l; });
+  // BRGM national inventory of underground cavities (France): mines, underground quarries, military and civil works
+  const keepT = MINES ? /^(mine|carri[eè]re)$/ : /^ouvrage (militaire|civil)$/;
+  const rad = Math.min(25000, map.distance(q.getCenter(), q.getNorthEast()));
+  geo.cavites(q.getCenter().lat, q.getCenter().lng, rad).then(l => {
+    l.filter(x => keepT.test(x.type) && x.latitude).forEach(x => { const id = 'g' + x.identifiant; if (all.has(id)) return;
+      all.set(id, {id, name: geo.nice(x.nom), lat: +x.latitude, lng: +x.longitude, src: 'BRGM', brgm: x.identifiant,
+        cat: MINES ? (/mine/.test(x.type) ? 'mine' : 'quarry') : (/militaire/.test(x.type) ? 'military' : 'under'),
+        status: MINES ? 'Souterraine' : 'Souterrain', type: x.type, tags: {'inventaire BRGM': x.identifiant, 'type de cavité': x.type, 'repérage': x.reperage_geo || '', commune: x.code_insee || '', département: x.departement?.nom || ''}}); });
+    render();
+  }).catch(() => {});
   // OSM answers are slow (20-40 s): keep the last areas for 7 days in this browser
-  const cache = store.get('ux-osm', []).filter(c => Date.now() - c.t < 7 * 864e5);
+  const cache = store.get(M.k + 'osm', []).filter(c => Date.now() - c.t < 7 * 864e5);
   const hitC = cache.find(c => L.latLngBounds(c.b).contains(b));
   const osmP = hitC ? Promise.resolve(hitC.e) : overpass(q, ctrl.signal).then(e => {
     const slim = e.map(x => ({type:x.type, id:x.id, lat:x.lat ?? x.center?.lat, lon:x.lon ?? x.center?.lon, tags:x.tags}));
     for (let keep = 6; keep > 0; keep--){ const next = [{t:Date.now(), b:[[q.getSouth(), q.getWest()], [q.getNorth(), q.getEast()]], e:slim}, ...cache].slice(0, keep);
-      try{ localStorage.setItem('ux-osm', JSON.stringify(next)); break; }catch(err){} }
+      try{ localStorage.setItem(M.k + 'osm', JSON.stringify(next)); break; }catch(err){} }
     return slim; });
   const [osm, wd] = await Promise.allSettled([osmP, wdP]);
   clearInterval(tick);
@@ -254,16 +278,16 @@ function openDet(id, fly){
   const stat = (l, v) => v ? `<div><span class="lab mut">${l}</span><b>${esc(v)}</b></div>` : '';
   const kind = t['abandoned:amenity'] || t['disused:amenity'] || t['abandoned:building'] || t['disused:building'] || t['abandoned:man_made'] || t['abandoned:railway'] || t['disused:railway'] || t['abandoned:tourism'] || t['disused:tourism'] || t['abandoned:military'] || t.military || t.building || t.historic || e.type || '';
   const tagRows = Object.entries(t).filter(([k]) => !/^(name|wikidata|wikipedia|image|wikimedia_commons)$/.test(k));
-  const haz = [/mine|adit|shaft/.test(kind + e.cat) && 'Puits, sol instable', /industrial|hospital|school/.test(e.cat) && 'Amiante probable', e.status === 'En ruine' && 'Chutes de pierres', /military/.test(e.cat) && 'Munitions non explosées possibles'].filter(Boolean);
+  const haz = MINES ? ['Puits et effondrements', 'Air vicié (CO₂, radon)', 'Boisages pourris', /quarry/.test(e.cat) && 'Fronts de taille instables'].filter(Boolean) : [/mine|adit|shaft/.test(kind + e.cat) && 'Puits, sol instable', /industrial|hospital|school/.test(e.cat) && 'Amiante probable', e.status === 'En ruine' && 'Chutes de pierres', /military/.test(e.cat) && 'Munitions non explosées possibles'].filter(Boolean);
   const secs = [
     ['about', 'Histoire', [`<div id="wpSec"><p class="lab mut">${e.wp ? 'Chargement de Wikipédia' : 'Aucun article Wikipédia lié.'}</p></div>`, t.description ? `<div class="card"><h3>Note OpenStreetMap</h3><div class="body">${esc(t.description)}</div></div>` : '']],
     ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Recherche de photos</p></div>']],
     ['tags', 'Données carto', tagRows.length ? [`<div class="scroll"><table class="rig"><thead><tr><th>Clé</th><th>Valeur</th></tr></thead><tbody>${tagRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`] : []],
-    ['rules', 'Avant d’y aller', [`<div class="card"><div class="body">Un site sur cette carte n’est pas une invitation. La plupart sont des propriétés privées ou gardées. Ne force jamais une entrée, ne prends rien, ne laisse rien, ne partage pas l’emplacement exact des lieux fragiles. Pars accompagné, préviens quelqu’un, prends une frontale, des gants et un masque.</div></div>`]],
+    ['rules', 'Avant d’y aller', [MINES ? `<div class="card"><div class="body">Une mine abandonnée tue chaque année : puits cachés, effondrements, poches de gaz sans odeur. Beaucoup d’accès sont fermés par arrêté. N’y va jamais seul, avec détecteur de gaz si tu entres, casque, deux éclairages, et préviens quelqu’un de ton heure de retour.</div></div>` : `<div class="card"><div class="body">Un site sur cette carte n’est pas une invitation. La plupart sont des propriétés privées ou gardées. Ne force jamais une entrée, ne prends rien, ne laisse rien, ne partage pas l’emplacement exact des lieux fragiles. Pars accompagné, préviens quelqu’un, prends une frontale, des gants et un masque.</div></div>`]],
   ].filter(s => s[2].length);
   box.classList.add('on');
   box.innerHTML = `
-  <div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">${esc(e.osm ? 'OSM ' + e.osm : e.qid || '')}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Fait' : '+ À faire') : ''}</span></div>
+  <div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">${esc(e.osm ? 'OSM ' + e.osm : e.qid || (e.brgm ? 'BRGM ' + e.brgm : ''))}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Fait' : '+ À faire') : ''}</span></div>
   <nav class="dnav lab"><a href="#s-go">Y aller</a>${secs.map(s => `<a href="#s-${s[0]}">${s[1]}</a>`).join('')}</nav>
   <div class="hero">${pic(e) ? `<img src="${esc(e.file ? thumbUrl(e.file, 1280) : pic(e))}" alt="${esc(label(e))}" id="heroImg">` : '<span class="nl-placeholder">[ pas de photo ]</span>'}</div>
   <div class="dh">
@@ -273,7 +297,7 @@ function openDet(id, fly){
   </div>
   <section class="sec go" id="s-go"><h2><span class="lab">01</span>Y aller</h2>
     <div class="gps">
-      <span class="lab mut">GPS WGS84 · ${e.src === 'Wikidata' ? 'position Wikidata' : 'position OpenStreetMap'}</span>
+      <span class="lab mut">GPS WGS84 · ${e.src === 'Wikidata' ? 'position Wikidata' : e.src === 'BRGM' ? 'inventaire national BRGM' + (t['repérage'] ? ' · repérage : ' + esc(t['repérage']) : '') : 'position OpenStreetMap'}</span>
       <b>${(+e.lat).toFixed(6)}, ${(+e.lng).toFixed(6)}</b>
       <span class="lab soft">${geo.dms(e.lat, e.lng)}</span>
       <div class="links"><button id="cpy">Copier</button><a href="${geo.apple(e.lat, e.lng, label(e))}" target="_blank" rel="noopener">Plans</a><a href="${geo.gmaps(e.lat, e.lng)}" target="_blank" rel="noopener">Google Maps</a>${ext(`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}&basemap=satellite`, 'Vue satellite')}<a href="${geo.ign(e.lat, e.lng)}" target="_blank" rel="noopener">Carte IGN</a><button id="gpx1">GPX</button></div>
@@ -292,8 +316,8 @@ function openDet(id, fly){
   </div>
   <div class="haz lab">${haz.map(h => `<span class="w">${esc(h)}</span>`).join('')}${t.access && t.access !== 'yes' ? `<span class="w">Accès ${esc(t.access)}</span>` : ''}<span>Propriété privée probable</span></div>
   <div class="acts" style="margin-top:16px"><div class="acts2">${btn('fTodo', '+', f?.status === 'todo' ? 'À faire · retirer' : 'À faire', !f)}${btn('fDone', '✓', f?.status === 'done' ? 'Fait · annuler' : 'Fait')}</div></div>
-  <div class="links">${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
-    ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + ' abandonné') + ' ' + (t['addr:city'] || '') + ' urbex')}`, 'Chercher sur le web')}</div>
+  <div class="links">${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.brgm ? ext('https://www.georisques.gouv.fr/cartes-interactives#/', 'Carte Géorisques') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
+    ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + (MINES ? '' : ' abandonné')) + ' ' + (t['addr:city'] || '') + M.web)}`, 'Chercher sur le web')}</div>
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Accès, état, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
   ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 2).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
@@ -304,7 +328,7 @@ function openDet(id, fly){
   $('fDone').onclick = () => setFav(e, 'done');
   $('cpy').onclick = ev => navigator.clipboard?.writeText(`${(+e.lat).toFixed(6)}, ${(+e.lng).toFixed(6)}`).then(() => ev.target.textContent = 'Copié', () => {});
   $('gpx1').onclick = () => download(`${slug(label(e))}.gpx`, gpx([{id:e.id, name:label(e), lat:e.lat, lng:e.lng, cat:e.cat, note:f?.note}]));
-  $('note')?.addEventListener('input', ev => { favs[id].note = ev.target.value; store.set('ux-fav', favs); });
+  $('note')?.addEventListener('input', ev => { favs[id].note = ev.target.value; store.set(M.k + 'fav', favs); });
   box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
   sheetInfo(e);
@@ -336,7 +360,7 @@ async function commons(params){
   cmCache.set(params, out);
   return out;
 }
-const urbexKw = /abandon|derelict|ruin|ruine|d[ée]saffect|friche|bunker|blockhaus|sanatori|disused|decay|lost.?place|urbex|d[ée]labr|vestige|ancien|old |former|closed|fermé|d[ée]serted|ghost|fantôme|squat|graffiti|usine|factory|mine|fort/i;
+const urbexKw = MINES ? /mine|mining|minière|puits|galerie|carri[eè]re|adit|shaft|quarry|houill|charbon|chevalement|terril|mineur|ardois/i : /abandon|derelict|ruin|ruine|d[ée]saffect|friche|bunker|blockhaus|sanatori|disused|decay|lost.?place|urbex|d[ée]labr|vestige|ancien|old |former|closed|fermé|d[ée]serted|ghost|fantôme|squat|graffiti|usine|factory|mine|fort/i;
 function gal(el, list){
   el.innerHTML = list.map((p, i) => `<figure data-i="${i}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
   el.onclick = ev => { const f = ev.target.closest('figure'); if (f) lightbox(list, +f.dataset.i); };
@@ -452,7 +476,7 @@ function setFav(e, status){
   const cur = favs[e.id];
   if (cur?.status === status) delete favs[e.id];
   else favs[e.id] = {id:e.id, name:label(e), lat:e.lat, lng:e.lng, cat:e.cat, status2:e.status, status, note:cur?.note || '', added:cur?.added || new Date().toISOString(), done: status === 'done' ? new Date().toLocaleDateString('fr-FR') : null};
-  store.set('ux-fav', favs);
+  store.set(M.k + 'fav', favs);
   renderFav(); openDet(e.id);
 }
 function renderFav(){
@@ -467,14 +491,14 @@ $('favList').addEventListener('click', e => { const r = e.target.closest('.it');
 $('favFilter').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; favF = c.dataset.f; document.querySelectorAll('#favFilter .chip').forEach(x => x.setAttribute('aria-pressed', x === c)); renderFav(); });
 const slug = s => s.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'site';
 const xml = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const gpx = pts => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Urbex Index" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+const gpx = pts => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${M.name}" xmlns="http://www.topografix.com/GPX/1/1">\n` +
   pts.map(p => `<wpt lat="${p.lat}" lon="${p.lng}"><name>${xml(p.name)}</name><desc>${xml([catName(p.cat), p.note || ''].filter(Boolean).join(' · '))}</desc>${/^[nwr]\d/.test(p.id) ? `<link href="https://www.openstreetmap.org/${({n:'node',w:'way',r:'relation'})[p.id[0]]}/${p.id.slice(1)}"><text>OpenStreetMap</text></link>` : ''}</wpt>`).join('\n') + '\n</gpx>';
 function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/gpx+xml'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
-$('gpxAll').onclick = () => { const l = Object.values(favs).filter(f => favF === 'all' || f.status === favF); if (l.length) download('saved-urbex.gpx', gpx(l)); };
+$('gpxAll').onclick = () => { const l = Object.values(favs).filter(f => favF === 'all' || f.status === favF); if (l.length) download(M.gpx, gpx(l)); };
 $('jsonCopy').onclick = e => navigator.clipboard?.writeText(JSON.stringify(favs)).then(() => e.target.textContent = 'Sauvegarde copiée', () => {});
 $('jsonLoad').onclick = () => { const b = $('jsonBox');
   if (b.hidden){ b.hidden = false; b.focus(); return; }
-  try{ const o = JSON.parse(b.value); if (!o || typeof o !== 'object') throw 0; Object.assign(favs, o); store.set('ux-fav', favs); renderFav(); render(); b.value = ''; b.hidden = true; }
+  try{ const o = JSON.parse(b.value); if (!o || typeof o !== 'object') throw 0; Object.assign(favs, o); store.set(M.k + 'fav', favs); renderFav(); render(); b.value = ''; b.hidden = true; }
   catch(e){ b.value = ''; b.placeholder = 'Sauvegarde illisible. Recolle-la.'; } };
 
 // ---------- Tabs, sheet, help ----------
@@ -492,10 +516,10 @@ let y0 = null;
 $('handle').addEventListener('touchstart', e => y0 = e.touches[0].clientY, {passive:true});
 $('handle').addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Math.abs(dy) > 30) setSheet(Math.max(0, Math.min(2, sheet + (dy < 0 ? 1 : -1)))); });
 setSheet(1);
-const help = on => { $('help').classList.toggle('on', on); if (on) $('helpGo').focus(); else store.set('ux-help', 1); };
+const help = on => { $('help').classList.toggle('on', on); if (on) $('helpGo').focus(); else store.set(M.k + 'help', 1); };
 $('helpBtn').onclick = () => help(true);
 $('helpX').onclick = $('helpGo').onclick = () => help(false);
-if (!store.get('ux-help', 0)) help(true);
+if (!store.get(M.k + 'help', 0)) help(true);
 addEventListener('keydown', e => {
   if ($('lb').classList.contains('on')){ if (e.key === 'Escape') lbClose(); if (e.key === 'ArrowLeft') lbMove(-1); if (e.key === 'ArrowRight') lbMove(1); return; }
   if (e.key === 'Escape'){ if ($('help').classList.contains('on')) help(false); else closeDet(); }

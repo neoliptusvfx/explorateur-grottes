@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0c">
+<title>Index Mines</title>
+<meta name="description" content="Carte des mines, puits, galeries et carrières souterraines, à partir d’OpenStreetMap, de Wikidata et de l’inventaire BRGM.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Big+Shoulders+Stencil:wght@900&family=Inter+Tight:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css?v=15">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="nl-toner" x="-5%" y="-25%" width="110%" height="150%"><feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale=".9" xChannelSelector="R" yChannelSelector="G" result="r"/><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="3" result="g"/><feColorMatrix in="g" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -9 7.6" result="s"/><feComposite in="r" in2="s" operator="in"/></filter>
+  <filter id="nl-edge" x="-3%" y="-10%" width="106%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".09 .5" numOctaves="2" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs></svg>
+
+<header class="top">
+  <div class="brand">Index Mines<small>OSM + Wikidata + BRGM</small></div>
+  <nav class="mode" aria-label="Section"><a href="./">Grottes</a><a href="urbex.html">Urbex</a><a href="mines.html" aria-current="page">Mines</a></nav>
+  <div class="search">
+    <input id="q" type="search" placeholder="Lieu ou nom du site" autocomplete="off" aria-label="Chercher un lieu ou un site">
+    <div id="results" hidden></div>
+  </div>
+  <button class="tbtn" id="me" title="Aller à ma position">◎<span class="long"> Autour de moi</span></button>
+  <button class="tbtn" id="rand" title="Ouvrir un site visible au hasard">?<span class="long"> Au hasard</span></button>
+</header>
+
+<div class="app">
+  <aside class="panel" id="panel">
+    <button class="handle lab" id="handle" aria-label="Redimensionner la liste"></button>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-t="list"><i>01</i>Explorer</button>
+      <button role="tab" aria-selected="false" data-t="photo"><i>02</i>Photos</button>
+      <button role="tab" aria-selected="false" data-t="fav"><i>03</i>Enregistrés <span id="favN"></span></button>
+      <button class="help" id="helpBtn" aria-label="Mode d’emploi">?</button>
+    </div>
+
+    <section class="pane" id="p-list">
+      <div class="ctl">
+        <div class="chips" id="cats"></div>
+        <div class="row2">
+          <label class="lab mut">Tri
+            <select class="sel" id="sort">
+              <option value="score">Les mieux documentés</option>
+              <option value="me" id="meOpt" disabled>Les plus proches de moi</option>
+              <option value="dist">Les plus proches du centre</option>
+              <option value="name">Nom</option>
+            </select>
+          </label>
+          <button class="chip" id="advBtn" aria-expanded="false">Filtres <span id="advN"></span></button>
+        </div>
+        <div class="adv" id="adv" hidden>
+          <label style="grid-column:span 2">Texte<input id="fTxt" type="text" placeholder="Nom, type, exploitant"></label>
+          <label class="ck"><input type="checkbox" id="fNamed"> Sites nommés uniquement</label>
+          <label class="ck"><input type="checkbox" id="fPhoto"> Avec photo uniquement</label>
+          <label class="ck"><input type="checkbox" id="fHide"> Masquer les sites déjà faits</label>
+          <button class="chip" id="reset" style="grid-column:span 2">Réinitialiser les filtres</button>
+        </div>
+      </div>
+      <div class="count lab"><span id="stat">Déplace la carte</span><span class="mut" id="rate"></span></div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <section class="pane" id="p-photo" hidden>
+      <div class="ph">
+        <h2>Sites avec photo</h2>
+        <p class="soft" style="margin:0">Photos déjà liées aux sites visibles (Wikidata, OpenStreetMap).</p>
+        <div class="lab mut" id="gcInfo"></div>
+      </div>
+      <div class="gal" id="gcGal"></div>
+      <div class="ph">
+        <h2>Wikimedia Commons</h2>
+        <p class="soft" style="margin:0">Photos géolocalisées de mines et carrières autour du centre de la carte.</p>
+        <button class="nl-btn nl-btn--block" id="cmLoad"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Chercher sur Commons</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <div class="lab mut" id="cmInfo"></div>
+      </div>
+      <div class="gal" id="cmGal"></div>
+    </section>
+
+    <section class="pane" id="p-fav" hidden>
+      <div class="ctl">
+        <div class="chips" id="favFilter">
+          <button class="chip" data-f="all" aria-pressed="true">Tous</button>
+          <button class="chip" data-f="todo" aria-pressed="false">À faire</button>
+          <button class="chip" data-f="done" aria-pressed="false">Faits</button>
+        </div>
+        <button class="nl-btn nl-btn--block" id="gpxAll"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Exporter en GPX</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <div class="links" style="margin:0"><button id="jsonCopy">Copier la sauvegarde</button><button id="jsonLoad">Restaurer une sauvegarde</button></div>
+        <textarea id="jsonBox" rows="3" placeholder="Colle une sauvegarde, puis appuie à nouveau sur Restaurer" hidden style="width:100%;background:var(--card);border:1px solid var(--line-c);color:var(--ink);padding:8px;font:14px var(--mono)"></textarea>
+      </div>
+      <div class="list" id="favList"></div>
+    </section>
+  </aside>
+
+  <div id="map">
+    <div class="hud tl"><div class="hudbox lab" id="hudCount">Chargement</div></div>
+    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:8px;height:8px"></i>Site</span><span><i style="width:14px;height:14px"></i>Photo ou Wikipédia</span><span><i class="me" style="width:12px;height:12px"></i>Toi</span></div></div>
+    <div id="zoomMsg" hidden><b>Zoome</b><span class="lab mut">Les sites se chargent à l’échelle d’une ville</span></div>
+  </div>
+</div>
+
+<article id="det" aria-label="Fiche du site"></article>
+
+<div id="lb" role="dialog" aria-modal="true" aria-label="Photo">
+  <div class="lbt"><span class="lab mut" id="lbN"></span><button class="lab" id="lbClose">Fermer ✕</button></div>
+  <div class="stage"><img id="lbImg" alt=""></div>
+  <div class="lbn"><button class="lab" id="lbPrev">← Préc.</button><div class="cap" id="lbCap"></div><button class="lab" id="lbNext">Suiv. →</button></div>
+</div>
+
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT">
+  <div class="box">
+    <div class="bt"><span class="lab" id="helpT">Mode d’emploi</span><button class="lab" id="helpX">Fermer ✕</button></div>
+    <ol>
+      <li><span class="st">01</span><div><b>Trouver</b><p>Déplace la carte ou cherche un lieu. Les sites se chargent à l’échelle d’une ville : puits, galeries, mines, carrières souterraines, y compris l’inventaire national des cavités (BRGM).</p></div></li>
+      <li><span class="st">02</span><div><b>Filtrer</b><p>Choisis un type : puits, galerie, carrière, mine ou site visitable.</p></div></li>
+      <li><span class="st">03</span><div><b>Lire</b><p>Touche un site. En tête, « Y aller » : GPS précis, parking le plus proche, itinéraire en voiture et Street View. Ensuite : type, dates, état, histoire Wikipédia, photos.</p></div></li>
+      <li><span class="st">04</span><div><b>Enregistrer</b><p>Marque les sites À faire ou Faits, ajoute une note, exporte-les en GPX.</p></div></li>
+    </ol>
+    <p class="fine">Données : OpenStreetMap (ODbL), Wikidata, Wikipédia, Wikimedia Commons et inventaire des cavités souterraines BRGM / Géorisques, en direct. Les mines abandonnées sont parmi les lieux les plus dangereux : puits cachés, effondrements, gaz. Beaucoup d’accès sont interdits par arrêté.</p>
+    <div class="go"><button class="nl-btn nl-btn--main nl-btn--block" id="helpGo"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Commencer</span><span class="nl-btn__ar"><i>→</i></span></button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="sv.js?v=15"></script>
+<script>window.MODE = 'mines';</script>
+<script src="urbex.js?v=15"></script>
+</body>
+</html>
