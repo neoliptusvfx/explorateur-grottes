@@ -14,7 +14,7 @@ function closestOnSeg(a, b){
 async function query(q){
   const ctrls = MIRRORS.map(() => new AbortController());
   return Promise.any(MIRRORS.map(async (u, i) => {
-    const tm = setTimeout(() => ctrls[i].abort(), 25000);
+    const tm = setTimeout(() => ctrls[i].abort(), 18000);
     const res = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal}).finally(() => clearTimeout(tm));
     if (!res.ok) throw new Error(res.status);
     const j = await res.json();
@@ -23,12 +23,8 @@ async function query(q){
     return j.elements;
   }));
 }
-async function retry(q){
-  for (let k = 0; ; k++){ try{ return await query(q); }catch(e){ if (k >= 2) throw e; await new Promise(z => setTimeout(z, 3000)); } }
-}
-async function approach(lat, lng){
-  const o = {lat: +lat, lng: +lng}, key = o.lat.toFixed(4) + ',' + o.lng.toFixed(4);
-  if (cache.has(key)) return cache.get(key);
+const retry = q => query(q);
+async function viaOverpass(o){
   let road = null, parks = [];
   for (const r of [400, 4000]){
     // bounding boxes are much faster than around: on busy public servers
@@ -51,8 +47,33 @@ async function approach(lat, lng){
   }
   if (road){ const p = unproj(o, road.c); road = {lat: p.lat, lng: p.lng, heading: Math.round((Math.atan2(-road.c.x, -road.c.y) / rad + 360) % 360), dist: Math.round(road.d), name: road.name}; }
   parks = parks.filter(p => !/^(private|no|customers)$/.test(p.access)).sort((a, b) => a.d - b.d).slice(0, 3);
-  const out = {road, parks};
-  cache.set(key, out);
+  return {road, parks};
+}
+// Fallback when every Overpass server is full: Nominatim (nearest street + car parks by name search)
+async function viaNominatim(o){
+  const N = 'https://nominatim.openstreetmap.org/';
+  const a = unproj(o, {x:-3000, y:-3000}), b = unproj(o, {x:3000, y:3000});
+  const [rev, pk] = await Promise.all([
+    fetch(`${N}reverse?format=jsonv2&lat=${o.lat}&lon=${o.lng}&zoom=17&layer=address&polygon_geojson=1`).then(r => r.json()).catch(() => null),
+    new Promise(z => setTimeout(z, 1100)).then(() => fetch(`${N}search?format=jsonv2&q=parking&viewbox=${a.lng},${b.lat},${b.lng},${a.lat}&bounded=1&limit=20`).then(r => r.json())).catch(() => [])
+  ]);
+  let road = null;
+  const g = rev?.geojson;
+  if (rev?.category === 'highway' && g && /LineString/.test(g.type)){
+    const lines = g.type === 'LineString' ? [g.coordinates] : g.coordinates;
+    for (const line of lines){ const pts = line.map(([x, y]) => proj(o, {lat: y, lng: x}));
+      for (let i = 1; i < pts.length; i++){ const c = closestOnSeg(pts[i - 1], pts[i]), d = Math.hypot(c.x, c.y); if (!road || d < road.d) road = {d, c, name: rev.name || ''}; } }
+    if (road){ const p = unproj(o, road.c); road = {lat: p.lat, lng: p.lng, heading: Math.round((Math.atan2(-road.c.x, -road.c.y) / rad + 360) % 360), dist: Math.round(road.d), name: road.name}; }
+  }
+  const parks = (Array.isArray(pk) ? pk : []).filter(p => p.type === 'parking' || /parking/i.test(p.category + p.type)).map(p => { const q = proj(o, {lat: +p.lat, lng: +p.lon}); return {lat: +p.lat, lng: +p.lon, name: p.name || '', access: '', fee: '', d: Math.round(Math.hypot(q.x, q.y))}; }).sort((x, y) => x.d - y.d).slice(0, 3);
+  return {road, parks, approx: true};
+}
+async function approach(lat, lng){
+  const o = {lat: +lat, lng: +lng}, key = o.lat.toFixed(4) + ',' + o.lng.toFixed(4);
+  if (cache.has(key)) return cache.get(key);
+  let out;
+  try{ out = await viaOverpass(o); }catch(e){ out = await viaNominatim(o); }
+  if (out.road || out.parks.length) cache.set(key, out);
   return out;
 }
 const sv = (lat, lng, h) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${(+lat).toFixed(6)},${(+lng).toFixed(6)}${h != null ? '&heading=' + h : ''}&pitch=0&fov=90`;
