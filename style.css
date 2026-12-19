@@ -258,3 +258,13 @@ button,input,select{font:inherit;color:inherit}
   .mode a{padding:0 7px;font-size:10px;letter-spacing:.08em}
   #rand{display:none}
 }
+/* ---------- Tout: quest-map markers ---------- */
+.qmk{display:flex!important;align-items:center;justify-content:center;background:var(--ground);color:var(--ink);border:1px solid var(--ink);font:700 10px/1 var(--mono);letter-spacing:.04em}
+.qmk.big{background:#1c1c20;border-width:2px}
+.qmk.sv{background:var(--ink);color:var(--ground)}
+.qmk.sel{background:var(--red);color:#050506;border:2px solid #050506;transform:scale(1.25)}
+.qc{display:inline-block;min-width:22px;margin-right:6px;padding:1px 3px;border:1px solid currentColor;font:700 9px/1.2 var(--mono);font-style:normal;text-align:center}
+.chip[aria-pressed="false"] .qc{opacity:.5}
+.chips.scrollx{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.chips.scrollx::-webkit-scrollbar{display:none}
+.chips.scrollx .chip{flex:none}

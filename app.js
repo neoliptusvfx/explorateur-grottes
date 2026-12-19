@@ -576,9 +576,10 @@ function locate(fly){
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);
-locate(true); // show my position and center on it at start
+locate(!new URLSearchParams(location.search).get('cave')); // show my position and center on it at start
 
 window.caveIndex = {open: openDet};
+const deep = +new URLSearchParams(location.search).get('cave'); if (deep) setTimeout(() => openDet(deep, true), 300);
 renderFav();
 load();
 }

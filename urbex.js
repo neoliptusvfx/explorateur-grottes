@@ -6,8 +6,8 @@ const store = {
   get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
 };
-const MINES = window.MODE === 'mines';
-const M = MINES ? {k:'mn-', name:'Index Mines', web:' mine', gpx:'saved-mines.gpx'} : {k:'ux-', name:'Urbex Index', web:' urbex', gpx:'saved-urbex.gpx'};
+const MINES = window.MODE === 'mines', SPOTS = window.MODE === 'spots';
+const M = SPOTS ? {k:'sp-', name:'Index Spots', web:'', gpx:'saved-spots.gpx'} : MINES ? {k:'mn-', name:'Index Mines', web:' mine', gpx:'saved-mines.gpx'} : {k:'ux-', name:'Urbex Index', web:' urbex', gpx:'saved-urbex.gpx'};
 const mobile = () => matchMedia('(max-width:820px)').matches;
 const km = (a, b) => { const t = Math.PI/180, dl = (b.lat-a.lat)*t, dn = (b.lng-a.lng)*t;
   const x = Math.sin(dl/2)**2 + Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2; return 12742*Math.asin(Math.sqrt(x)); };
@@ -65,7 +65,7 @@ const CATS_MN = [
 ];
 const CATS = MINES ? CATS_MN : CATS_UX;
 const catOf = s => (CATS.find(c => c[2].test(s)) || ['other', 'Autre'])[0];
-const catName = k => (CATS.find(c => c[0] === k) || [, 'Autre'])[1];
+const catName = k => SPOTS ? (SP.find(c => c[0] === k) || [, 'Autre'])[1] : (CATS.find(c => c[0] === k) || [, 'Autre'])[1];
 
 // ---------- Data: OpenStreetMap ----------
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -77,10 +77,35 @@ const QPARTS_UX = ['["building"="ruins"]', '["historic"="ruins"]', '["abandoned:
 const QPARTS_MN = ['["man_made"~"^(adit|mineshaft)$"]', '["historic"~"^(mine|mine_shaft|mine_adit|mining)$"]', '["disused:man_made"~"^(adit|mineshaft)$"]', '["abandoned:man_made"~"^(adit|mineshaft)$"]',
   '["abandoned:landuse"="quarry"]', '["disused:landuse"="quarry"]', '["landuse"="quarry"]["disused"="yes"]', '["landuse"="quarry"]["abandoned"="yes"]', '["historic"="quarry"]', '["tourism"]["historic"~"mine"]', '["natural"="cave_entrance"]["cave"~"mine|artificial"]'];
 const QPARTS = MINES ? QPARTS_MN : QPARTS_UX;
+// Spots: every kind of place worth a trip, each a toggle (key, name, map code, on by default, Overpass parts, test on tags)
+const AB = s => /abandoned|disused|ruin/.test(s);
+const SP = [
+  ['cave', 'Grottes', 'GR', 1, [], () => false],
+  ['waterfall', 'Cascades', 'CA', 1, ['["waterway"="waterfall"]'], s => /waterway=waterfall/.test(s)],
+  ['river', 'Rivières et baignades', 'RI', 1, ['["leisure"="swimming_area"]', '["natural"="beach"]["name"]', '["waterway"="rapids"]'], s => /swimming_area|natural=beach|waterway=rapids/.test(s)],
+  ['view', 'Points de vue', 'VU', 1, ['["tourism"="viewpoint"]', '["man_made"="tower"]["tower:type"="observation"]'], s => /viewpoint|tower:type=observation/.test(s)],
+  ['hut', 'Cabanes abandonnées', 'CB', 1, ['["building"~"^(hut|cabin|barn|farm_auxiliary)$"]["abandoned"="yes"]', '["abandoned:building"~"^(hut|cabin|barn|house|farm|farm_auxiliary)$"]', '["disused:building"~"^(hut|cabin|barn)$"]', '["historic"="ruins"]["ruins"~"hut|cabin|barn|farm|house|shepherd|chalet"]', '["building"="ruins"]["ruins"~"hut|cabin|barn|farm|house|chalet"]'], s => AB(s) && /hut|cabin|barn|chalet|shepherd|farm|house/.test(s)],
+  ['refuge', 'Refuges non gardés', 'RF', 1, ['["tourism"="wilderness_hut"]', '["amenity"="shelter"]["shelter_type"="basic_hut"]'], s => /wilderness_hut|shelter_type=basic_hut/.test(s)],
+  ['mine', 'Mines', 'MI', 1, QPARTS_MN, s => /adit|mineshaft|mine|quarry/.test(s)],
+  ['urbex', 'Urbex', 'UX', 1, QPARTS_UX, s => true],
+  ['spring', 'Sources', 'SO', 0, ['["natural"="spring"]'], s => /natural=spring/.test(s)],
+  ['lake', 'Lacs', 'LA', 0, ['["natural"="water"]["water"~"^(lake|pond|reservoir)$"]["name"]'], s => /natural=water/.test(s)],
+  ['gorge', 'Gorges', 'GO', 0, ['["natural"="gorge"]', '["natural"="valley"]["name"~"[Gg]orges?"]'], s => /natural=(gorge|valley)/.test(s)],
+  ['arch', 'Arches naturelles', 'AR', 0, ['["natural"="arch"]'], s => /natural=arch/.test(s)],
+  ['peak', 'Sommets', 'PI', 0, ['["natural"="peak"]["name"]'], s => /natural=peak/.test(s)],
+  ['megalith', 'Mégalithes', 'ME', 0, ['["historic"="megalith"]', '["historic"="archaeological_site"]["site_type"="megalith"]'], s => /megalith/.test(s)],
+  ['tree', 'Arbres remarquables', 'AB', 0, ['["natural"="tree"]["name"]', '["natural"="tree"]["denotation"="natural_monument"]'], s => /natural=tree/.test(s)],
+  ['chapel', 'Chapelles isolées', 'CH', 0, ['["building"="chapel"]["name"]'], s => /building=chapel/.test(s)],
+  ['bivouac', 'Bivouacs', 'BI', 0, ['["tourism"="camp_site"]["camp_site"~"basic|bivouac"]', '["tourism"="camp_site"]["backcountry"="yes"]'], s => /camp_site/.test(s)],
+];
+const ORDER = ['refuge', 'hut', 'waterfall', 'river', 'view', 'spring', 'lake', 'gorge', 'arch', 'peak', 'megalith', 'tree', 'chapel', 'bivouac', 'mine', 'urbex'];
+let on = new Set(store.get(M.k + 'on', SP.filter(c => c[3]).map(c => c[0])));
+const spotCat = sig => ORDER.find(k => on.has(k) && SP.find(c => c[0] === k)[5](sig)) || ORDER.find(k => SP.find(c => c[0] === k)[5](sig));
+const qparts = () => SPOTS ? [...new Set(SP.filter(c => on.has(c[0])).flatMap(c => c[4]))] : QPARTS;
 const SKIP = /^(name|source|note|fixme|check_date|survey|wikipedia|wikidata|image|wikimedia_commons|addr:|ref:|start_date|end_date|description|website|url|heritage|alt_name|old_name|contact)/;
 async function overpass(b, signal){
   const bb = `${b.getSouth().toFixed(5)},${b.getWest().toFixed(5)},${b.getNorth().toFixed(5)},${b.getEast().toFixed(5)}`;
-  const q = `[out:json][timeout:60][bbox:${bb}];(${QPARTS.map(p => `nwr${p};`).join('')});out center tags 2500;`;
+  const q = `[out:json][timeout:60][bbox:${bb}];(${qparts().map(p => `nwr${p};`).join('')});out center tags 2500;`;
   // race the mirrors: first one that answers wins, the others are cancelled
   const ctrls = OVERPASS.map(() => new AbortController());
   signal?.addEventListener('abort', () => ctrls.forEach(c => c.abort()));
@@ -112,7 +137,7 @@ function fromOsm(el){
   const sig = Object.entries(t).filter(([k]) => !SKIP.test(k)).map(([k, v]) => k + '=' + v).join(' ').toLowerCase();
   const name = t.name || t['abandoned:name'] || t['disused:name'] || t.old_name || '';
   const file = /^File:/i.test(t.wikimedia_commons || '') ? t.wikimedia_commons.replace(/^File:/i, '') : '';
-  return {id: el.type[0] + el.id, osm: el.type + '/' + el.id, name, lat, lng, tags:t, cat: catOf(sig + ' ' + name.toLowerCase()), status: statusOf(t),
+  return {id: el.type[0] + el.id, osm: el.type + '/' + el.id, name, lat, lng, tags:t, cat: SPOTS ? spotCat(sig) : catOf(sig + ' ' + name.toLowerCase()), status: statusOf(t),
     qid: /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : '', wp: t.wikipedia || '', file, src:'OSM'};
 }
 
@@ -170,23 +195,30 @@ async function load(){
     if (hit) all.set(hit.id, {...hit, file: hit.file || w.file, ccat: w.ccat, wp: hit.wp || w.wp, type: w.type, start: w.start, end: w.end, name: hit.name || w.name});
     else if (!all.has(w.id)) all.set(w.id, w);
   });
-  const wdP = wikidataBox(q).then(l => { addWd(l); render(); return l; });
+  const wdP = SPOTS ? Promise.resolve([]) : wikidataBox(q).then(l => { addWd(l); render(); return l; });
+  // Spots: caves from Grottocenter
+  if (SPOTS && on.has('cave')) fetch(`https://api.grottocenter.org/api/v1/geoloc/entrances?sw_lat=${q.getSouth().toFixed(5)}&sw_lng=${q.getWest().toFixed(5)}&ne_lat=${q.getNorth().toFixed(5)}&ne_lng=${q.getEast().toFixed(5)}`).then(r => r.json()).then(l => {
+    (l || []).forEach(x => all.set('c' + x.id, {id: 'c' + x.id, gc: x.id, name: x.name, lat: +x.latitude, lng: +x.longitude, cat: 'cave', src: 'Grottocenter', status: x.depth ? '−' + x.depth + ' m' : '', depth: x.depth, length: x.length,
+      tags: {commune: x.city || '', réseau: x.caveName || '', profondeur: x.depth ? x.depth + ' m' : '', développement: x.length ? x.length + ' m' : ''}}));
+    render();
+  }).catch(() => {});
   // BRGM national inventory of underground cavities (France): mines, underground quarries, military and civil works
-  const keepT = MINES ? /^(mine|carri[eè]re)$/ : /^ouvrage (militaire|civil)$/;
+  const keepT = SPOTS ? new RegExp('^(' + [on.has('mine') && 'mine|carri[eè]re', on.has('urbex') && 'ouvrage (militaire|civil)'].filter(Boolean).join('|') + ')$') : MINES ? /^(mine|carri[eè]re)$/ : /^ouvrage (militaire|civil)$/;
   const rad = Math.min(25000, map.distance(q.getCenter(), q.getNorthEast()));
-  geo.cavites(q.getCenter().lat, q.getCenter().lng, rad).then(l => {
+  if (!SPOTS || on.has('mine') || on.has('urbex')) geo.cavites(q.getCenter().lat, q.getCenter().lng, rad).then(l => {
     l.filter(x => keepT.test(x.type) && x.latitude).forEach(x => { const id = 'g' + x.identifiant; if (all.has(id)) return;
       all.set(id, {id, name: geo.nice(x.nom), lat: +x.latitude, lng: +x.longitude, src: 'BRGM', brgm: x.identifiant,
-        cat: MINES ? (/mine/.test(x.type) ? 'mine' : 'quarry') : (/militaire/.test(x.type) ? 'military' : 'under'),
+        cat: SPOTS ? (/ouvrage/.test(x.type) ? 'urbex' : 'mine') : MINES ? (/mine/.test(x.type) ? 'mine' : 'quarry') : (/militaire/.test(x.type) ? 'military' : 'under'),
         status: MINES ? 'Souterraine' : 'Souterrain', type: x.type, tags: {'inventaire BRGM': x.identifiant, 'type de cavité': x.type, 'repérage': x.reperage_geo || '', commune: x.code_insee || '', département: x.departement?.nom || ''}}); });
     render();
   }).catch(() => {});
   // OSM answers are slow (20-40 s): keep the last areas for 7 days in this browser
   const cache = store.get(M.k + 'osm', []).filter(c => Date.now() - c.t < 7 * 864e5);
-  const hitC = cache.find(c => L.latLngBounds(c.b).contains(b));
-  const osmP = hitC ? Promise.resolve(hitC.e) : overpass(q, ctrl.signal).then(e => {
+  const sigQ = qparts().join();
+  const hitC = cache.find(c => (c.s || '') === (SPOTS ? sigQ : '') && L.latLngBounds(c.b).contains(b));
+  const osmP = hitC ? Promise.resolve(hitC.e) : SPOTS && !sigQ ? Promise.resolve([]) : overpass(q, ctrl.signal).then(e => {
     const slim = e.map(x => ({type:x.type, id:x.id, lat:x.lat ?? x.center?.lat, lon:x.lon ?? x.center?.lon, tags:x.tags}));
-    for (let keep = 6; keep > 0; keep--){ const next = [{t:Date.now(), b:[[q.getSouth(), q.getWest()], [q.getNorth(), q.getEast()]], e:slim}, ...cache].slice(0, keep);
+    for (let keep = 6; keep > 0; keep--){ const next = [{t:Date.now(), s: SPOTS ? sigQ : '', b:[[q.getSouth(), q.getWest()], [q.getNorth(), q.getEast()]], e:slim}, ...cache].slice(0, keep);
       try{ localStorage.setItem(M.k + 'osm', JSON.stringify(next)); break; }catch(err){} }
     return slim; });
   const [osm, wd] = await Promise.allSettled([osmP, wdP]);
@@ -206,11 +238,15 @@ map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(load, 500); })
 // ---------- Filters ----------
 let cat = 'all';
 function drawCats(rows){
+  if (SPOTS){ const n = {}; rows.forEach(e => n[e.cat] = (n[e.cat] || 0) + 1);
+    $('cats').innerHTML = SP.map(([k, l, code]) => `<button class="chip" data-c="${k}" aria-pressed="${on.has(k)}"><i class="qc">${code}</i>${l} <span class="mut">${on.has(k) ? n[k] || 0 : ''}</span></button>`).join(''); return; }
   const n = {}; rows.forEach(e => n[e.cat] = (n[e.cat] || 0) + 1);
   const list = [['all', 'Tous', rows.length], ...CATS.map(c => [c[0], c[1], n[c[0]] || 0]), ['other', 'Autre', n.other || 0]].filter(c => c[2] || c[0] === 'all' || c[0] === cat);
   $('cats').innerHTML = list.map(([k, l, v]) => `<button class="chip" data-c="${k}" aria-pressed="${k === cat}">${l} <span class="mut">${v}</span></button>`).join('');
 }
-$('cats').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c){ cat = c.dataset.c; render(); } });
+$('cats').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
+  if (SPOTS){ const k = c.dataset.c; if (on.has(k)) on.delete(k); else { on.add(k); loaded = null; } store.set(M.k + 'on', [...on]); if (loaded) render(); else load(); return; }
+  cat = c.dataset.c; render(); });
 const syncN = () => { const n = [$('fTxt').value].filter(Boolean).length + ['fPhoto','fHide'].filter(i => $(i).checked).length + !$('fNamed').checked; $('advN').textContent = n ? `(${n})` : ''; };
 $('advBtn').onclick = () => { const a = $('adv'); a.hidden = !a.hidden; $('advBtn').setAttribute('aria-expanded', !a.hidden); };
 $('reset').onclick = () => { $('fTxt').value = ''; $('fPhoto').checked = $('fHide').checked = false; $('fNamed').checked = true; cat = 'all'; syncN(); render(); };
@@ -229,7 +265,7 @@ function filtered(){
   const c = map.getCenter(), s = $('sort').value;
   const base = inView();
   drawCats(base);
-  const out = base.filter(e => cat === 'all' || e.cat === cat);
+  const out = base.filter(e => SPOTS ? on.has(e.cat) : cat === 'all' || e.cat === cat);
   out.forEach(e => { e.dist = km(c, e); if (me) e.fromMe = km(me, e); e.score = score(e); });
   out.sort((a, b) => s === 'name' ? (a.name || '~').localeCompare(b.name || '~') : s === 'dist' ? a.dist - b.dist : s === 'me' ? (a.fromMe ?? 1e9) - (b.fromMe ?? 1e9) : b.score - a.score || a.dist - b.dist);
   return out;
@@ -245,7 +281,7 @@ function render(){
   layer.clearLayers();
   [...rows].sort((a, b) => (a.id === current) - (b.id === current) || score(a) - score(b)).forEach(e => {
     const f = favs[e.id], sel = current === e.id, big = !!(pic(e) || e.wp), r = big ? 8 : 5;
-    const m = L.circleMarker([e.lat, e.lng], sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
+    const m = SPOTS ? L.marker([e.lat, e.lng], {icon: L.divIcon({className: 'qmk' + (sel ? ' sel' : f ? ' sv' : big ? ' big' : ''), html: (SP.find(c => c[0] === e.cat) || [, , '··'])[2], iconSize: [24, 18]}), zIndexOffset: sel ? 1000 : 0}) : L.circleMarker([e.lat, e.lng], sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
       : f ? {radius: r + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
       : {radius: r, color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity: big ? .95 : .6});
     if (!coarse) m.bindTooltip(() => (pic(e) ? `<img src="${esc(pic(e))}" alt="">` : '') + `${esc(label(e))}<br><small>${esc(catName(e.cat).toUpperCase())}${e.status ? ' · ' + esc(e.status.toUpperCase()) : ''}</small>`, {direction:'top', offset:[0, -6]});
@@ -279,12 +315,13 @@ function openDet(id, fly){
   const stat = (l, v) => v ? `<div><span class="lab mut">${l}</span><b>${esc(v)}</b></div>` : '';
   const kind = t['abandoned:amenity'] || t['disused:amenity'] || t['abandoned:building'] || t['disused:building'] || t['abandoned:man_made'] || t['abandoned:railway'] || t['disused:railway'] || t['abandoned:tourism'] || t['disused:tourism'] || t['abandoned:military'] || t.military || t.building || t.historic || e.type || '';
   const tagRows = Object.entries(t).filter(([k]) => !/^(name|wikidata|wikipedia|image|wikimedia_commons)$/.test(k));
-  const haz = MINES ? ['Puits et effondrements', 'Air vicié (CO₂, radon)', 'Boisages pourris', /quarry/.test(e.cat) && 'Fronts de taille instables'].filter(Boolean) : [/mine|adit|shaft/.test(kind + e.cat) && 'Puits, sol instable', /industrial|hospital|school/.test(e.cat) && 'Amiante probable', e.status === 'En ruine' && 'Chutes de pierres', /military/.test(e.cat) && 'Munitions non explosées possibles'].filter(Boolean);
+  const NAT = SPOTS && !['mine', 'urbex', 'hut'].includes(e.cat);
+  const haz = NAT ? [] : MINES || e.cat === 'mine' ? ['Puits et effondrements', 'Air vicié (CO₂, radon)', 'Boisages pourris', /quarry/.test(e.cat) && 'Fronts de taille instables'].filter(Boolean) : [/mine|adit|shaft/.test(kind + e.cat) && 'Puits, sol instable', /industrial|hospital|school/.test(e.cat) && 'Amiante probable', e.status === 'En ruine' && 'Chutes de pierres', /military/.test(e.cat) && 'Munitions non explosées possibles'].filter(Boolean);
   const secs = [
     ['about', 'Histoire', [`<div id="wpSec"><p class="lab mut">${e.wp ? 'Chargement de Wikipédia' : 'Aucun article Wikipédia lié.'}</p></div>`, t.description ? `<div class="card"><h3>Note OpenStreetMap</h3><div class="body">${esc(t.description)}</div></div>` : '']],
     ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Recherche de photos</p></div>']],
     ['tags', 'Données carto', tagRows.length ? [`<div class="scroll"><table class="rig"><thead><tr><th>Clé</th><th>Valeur</th></tr></thead><tbody>${tagRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`] : []],
-    ['rules', 'Avant d’y aller', [MINES ? `<div class="card"><div class="body">Une mine abandonnée tue chaque année : puits cachés, effondrements, poches de gaz sans odeur. Beaucoup d’accès sont fermés par arrêté. N’y va jamais seul, avec détecteur de gaz si tu entres, casque, deux éclairages, et préviens quelqu’un de ton heure de retour.</div></div>` : `<div class="card"><div class="body">Un site sur cette carte n’est pas une invitation. La plupart sont des propriétés privées ou gardées. Ne force jamais une entrée, ne prends rien, ne laisse rien, ne partage pas l’emplacement exact des lieux fragiles. Pars accompagné, préviens quelqu’un, prends une frontale, des gants et un masque.</div></div>`]],
+    ['rules', 'Avant d’y aller', [NAT ? `<div class="card"><div class="body">Vérifie la météo et l’accès avant de partir, reste sur les sentiers, ne laisse aucune trace. Les cascades, gorges et rivières changent vite après la pluie : pas de baignade en crue ni sous une chute. Un refuge non gardé se partage et se laisse propre.</div></div>` : MINES || e.cat === 'mine' ? `<div class="card"><div class="body">Une mine abandonnée tue chaque année : puits cachés, effondrements, poches de gaz sans odeur. Beaucoup d’accès sont fermés par arrêté. N’y va jamais seul, avec détecteur de gaz si tu entres, casque, deux éclairages, et préviens quelqu’un de ton heure de retour.</div></div>` : `<div class="card"><div class="body">Un site sur cette carte n’est pas une invitation. La plupart sont des propriétés privées ou gardées. Ne force jamais une entrée, ne prends rien, ne laisse rien, ne partage pas l’emplacement exact des lieux fragiles. Pars accompagné, préviens quelqu’un, prends une frontale, des gants et un masque.</div></div>`]],
   ].filter(s => s[2].length);
   box.classList.add('on');
   box.innerHTML = `
@@ -317,6 +354,7 @@ function openDet(id, fly){
   </div>
   <div class="haz lab">${haz.map(h => `<span class="w">${esc(h)}</span>`).join('')}${t.access && t.access !== 'yes' ? `<span class="w">Accès ${esc(t.access)}</span>` : ''}<span>Propriété privée probable</span></div>
   <div class="acts" style="margin-top:16px"><div class="acts2">${btn('fTodo', '+', f?.status === 'todo' ? 'À faire · retirer' : 'À faire', !f)}${btn('fDone', '✓', f?.status === 'done' ? 'Fait · annuler' : 'Fait')}</div></div>
+  ${e.gc ? `<div class="acts" style="margin-top:8px"><a class="nl-btn nl-btn--block" href="./?cave=${e.gc}"><span class="nl-btn__tx"></span><span class="nl-btn__n">GR</span><span class="nl-btn__t">Fiche complète de la grotte</span><span class="nl-btn__ar"><i>→</i></span></a></div>` : ''}
   <div class="links">${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.brgm ? ext('https://www.georisques.gouv.fr/cartes-interactives#/', 'Carte Géorisques') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
     ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + (MINES ? '' : ' abandonné')) + ' ' + (t['addr:city'] || '') + M.web)}`, 'Chercher sur le web')}</div>
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Accès, état, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
