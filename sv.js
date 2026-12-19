@@ -59,7 +59,7 @@ async function viaNominatim(o){
   ]);
   let road = null;
   const g = rev?.geojson;
-  if (rev?.category === 'highway' && g && /LineString/.test(g.type)){
+  if (rev?.category === 'highway' && new RegExp(`^(${ROADS})$`).test(rev.type) && g && /LineString/.test(g.type)){
     const lines = g.type === 'LineString' ? [g.coordinates] : g.coordinates;
     for (const line of lines){ const pts = line.map(([x, y]) => proj(o, {lat: y, lng: x}));
       for (let i = 1; i < pts.length; i++){ const c = closestOnSeg(pts[i - 1], pts[i]), d = Math.hypot(c.x, c.y); if (!road || d < road.d) road = {d, c, name: rev.name || ''}; } }
