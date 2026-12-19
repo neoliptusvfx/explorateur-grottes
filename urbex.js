@@ -183,9 +183,11 @@ async function load(){
   const b = map.getBounds(), c = map.getCenter();
   const area = (b.getNorth()-b.getSouth())*111 * (b.getEast()-b.getWest())*111*Math.cos(c.lat*Math.PI/180);
   store.set(M.k + 'view', {c:[c.lat, c.lng], z:map.getZoom()});
-  if (area > 1500){ $('zoomMsg').hidden = false; render(); return; }
+  if (area > 1500){ $('zoomMsg').hidden = false; loader.hide(); render(); return; }
   $('zoomMsg').hidden = true;
   if (loaded && loaded.contains(b)){ render(); return; }
+  const useBrgm = !SPOTS || on.has('mine') || on.has('urbex'), useGc = SPOTS && on.has('cave'), sigQ = qparts().join();
+  loader.start([useGc && 'Grottocenter', !SPOTS && 'Wikidata', useBrgm && 'Inventaire BRGM', (!SPOTS || sigQ) && 'OpenStreetMap'].filter(Boolean));
   const q = b.pad(.1);
   ctrl?.abort(); ctrl = new AbortController(); loading = true;
   $('hudCount').textContent = 'Chargement OpenStreetMap'; $('stat').textContent = 'Chargement';
@@ -195,9 +197,9 @@ async function load(){
     if (hit) all.set(hit.id, {...hit, file: hit.file || w.file, ccat: w.ccat, wp: hit.wp || w.wp, type: w.type, start: w.start, end: w.end, name: hit.name || w.name});
     else if (!all.has(w.id)) all.set(w.id, w);
   });
-  const wdP = SPOTS ? Promise.resolve([]) : wikidataBox(q).then(l => { addWd(l); render(); return l; });
+  const wdP = SPOTS ? Promise.resolve([]) : loader.wrap('Wikidata', wikidataBox(q), l => l.length + ' sites').then(l => { addWd(l); render(); return l; });
   // Spots: caves from Grottocenter
-  if (SPOTS && on.has('cave')) fetch(`https://api.grottocenter.org/api/v1/geoloc/entrances?sw_lat=${q.getSouth().toFixed(5)}&sw_lng=${q.getWest().toFixed(5)}&ne_lat=${q.getNorth().toFixed(5)}&ne_lng=${q.getEast().toFixed(5)}`).then(r => r.json()).then(l => {
+  if (useGc) loader.wrap('Grottocenter', fetch(`https://api.grottocenter.org/api/v1/geoloc/entrances?sw_lat=${q.getSouth().toFixed(5)}&sw_lng=${q.getWest().toFixed(5)}&ne_lat=${q.getNorth().toFixed(5)}&ne_lng=${q.getEast().toFixed(5)}`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }), l => (l || []).length + ' grottes').then(l => {
     (l || []).forEach(x => all.set('c' + x.id, {id: 'c' + x.id, gc: x.id, name: x.name, lat: +x.latitude, lng: +x.longitude, cat: 'cave', src: 'Grottocenter', status: x.depth ? '−' + x.depth + ' m' : '', depth: x.depth, length: x.length,
       tags: {commune: x.city || '', réseau: x.caveName || '', profondeur: x.depth ? x.depth + ' m' : '', développement: x.length ? x.length + ' m' : ''}}));
     render();
@@ -205,7 +207,7 @@ async function load(){
   // BRGM national inventory of underground cavities (France): mines, underground quarries, military and civil works
   const keepT = SPOTS ? new RegExp('^(' + [on.has('mine') && 'mine|carri[eè]re', on.has('urbex') && 'ouvrage (militaire|civil)'].filter(Boolean).join('|') + ')$') : MINES ? /^(mine|carri[eè]re)$/ : /^ouvrage (militaire|civil)$/;
   const rad = Math.min(25000, map.distance(q.getCenter(), q.getNorthEast()));
-  if (!SPOTS || on.has('mine') || on.has('urbex')) geo.cavites(q.getCenter().lat, q.getCenter().lng, rad).then(l => {
+  if (useBrgm) loader.wrap('Inventaire BRGM', geo.cavites(q.getCenter().lat, q.getCenter().lng, rad), l => l.filter(x => keepT.test(x.type)).length + ' cavités').then(l => {
     l.filter(x => keepT.test(x.type) && x.latitude).forEach(x => { const id = 'g' + x.identifiant; if (all.has(id)) return;
       all.set(id, {id, name: geo.nice(x.nom), lat: +x.latitude, lng: +x.longitude, src: 'BRGM', brgm: x.identifiant,
         cat: SPOTS ? (/ouvrage/.test(x.type) ? 'urbex' : 'mine') : MINES ? (/mine/.test(x.type) ? 'mine' : 'quarry') : (/militaire/.test(x.type) ? 'military' : 'under'),
@@ -214,14 +216,13 @@ async function load(){
   }).catch(() => {});
   // OSM answers are slow (20-40 s): keep the last areas for 7 days in this browser
   const cache = store.get(M.k + 'osm', []).filter(c => Date.now() - c.t < 7 * 864e5);
-  const sigQ = qparts().join();
   const hitC = cache.find(c => (c.s || '') === (SPOTS ? sigQ : '') && L.latLngBounds(c.b).contains(b));
   const osmP = hitC ? Promise.resolve(hitC.e) : SPOTS && !sigQ ? Promise.resolve([]) : overpass(q, ctrl.signal).then(e => {
     const slim = e.map(x => ({type:x.type, id:x.id, lat:x.lat ?? x.center?.lat, lon:x.lon ?? x.center?.lon, tags:x.tags}));
     for (let keep = 6; keep > 0; keep--){ const next = [{t:Date.now(), s: SPOTS ? sigQ : '', b:[[q.getSouth(), q.getWest()], [q.getNorth(), q.getEast()]], e:slim}, ...cache].slice(0, keep);
       try{ localStorage.setItem(M.k + 'osm', JSON.stringify(next)); break; }catch(err){} }
     return slim; });
-  const [osm, wd] = await Promise.allSettled([osmP, wdP]);
+  const [osm, wd] = await Promise.allSettled([(!SPOTS || sigQ) ? loader.wrap('OpenStreetMap', osmP, e => hitC ? e.length + ' · en mémoire' : e.length + ' éléments') : osmP, wdP]);
   clearInterval(tick);
   if (osm.reason?.name === 'AbortError') return;
   loading = false;
@@ -342,10 +343,12 @@ function openDet(id, fly){
     </div>
     <div class="start" id="goStart"></div>
     <div class="acts2 goacts">
-      <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">En voiture</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Itinéraire</span><span class="nl-btn__ar"><i>→</i></span></a>
       <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <button class="nl-btn nl-btn--block" id="deepBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">03</span><span class="nl-btn__t">Recherche approfondie</span><span class="nl-btn__ar"><i>→</i></span></button>
     </div>
   </section>
+  <div id="deepSec"></div>
   <div class="stats">
     ${stat('Type', String(kind).replace(/_/g, ' ') || catName(e.cat))}${stat('État', e.status)}
     ${stat('Construit', yr(t.start_date || t.construction_date) || e.start)}${stat('Fermé', yr(t.end_date || t['abandoned:date'] || t['disused:date']) || e.end)}
@@ -371,6 +374,7 @@ function openDet(id, fly){
   box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
   sheetInfo(e);
+  $('deepBtn').onclick = () => deepSearch($('deepSec'), {name: label(e), place: $('place')?.textContent || '', kind: e.cat === 'cave' ? 'la grotte' : MINES || e.cat === 'mine' ? 'la mine' : SPOTS && !['urbex', 'hut'].includes(e.cat) ? 'le lieu' : 'le lieu abandonné', kw: e.cat === 'cave' ? 'spéléo' : MINES || e.cat === 'mine' ? 'mine' : SPOTS && !['urbex', 'hut'].includes(e.cat) ? 'randonnée' : 'urbex', lat: e.lat, lng: e.lng, caves: e.cat === 'cave'});
   approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: e.lat, lng: e.lng, isCurrent: () => current === id, onFound: r => showApproach(e.lat, e.lng, r)});
 }
 const goLayer = L.layerGroup().addTo(map);

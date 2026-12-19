@@ -29,7 +29,7 @@ async function viaOverpass(o){
   for (const r of [400, 4000]){
     // bounding boxes are much faster than around: on busy public servers
     const bb = m => { const a = unproj(o, {x:-m, y:-m}), b = unproj(o, {x:m, y:m}); return `${a.lat.toFixed(5)},${a.lng.toFixed(5)},${b.lat.toFixed(5)},${b.lng.toFixed(5)}`; };
-    const els = await retry(`[out:json][timeout:20];way[highway~"^(${ROADS})$"](${bb(r)});out geom;` + (r === 400 ? `nwr[amenity=parking](${bb(3000)});out center tags 60;` : ''));
+    const els = await retry(`[out:json][timeout:20];way[highway~"^(${ROADS})$"](${bb(r)});out geom;`);
     for (const w of els){
       if (w.tags?.amenity === 'parking'){
         const p = {lat: w.lat ?? w.center?.lat, lng: w.lon ?? w.center?.lon};
@@ -55,7 +55,7 @@ async function viaNominatim(o){
   const a = unproj(o, {x:-3000, y:-3000}), b = unproj(o, {x:3000, y:3000});
   const [rev, pk] = await Promise.all([
     fetch(`${N}reverse?format=jsonv2&lat=${o.lat}&lon=${o.lng}&zoom=17&layer=address&polygon_geojson=1`).then(r => r.json()).catch(() => null),
-    new Promise(z => setTimeout(z, 1100)).then(() => fetch(`${N}search?format=jsonv2&q=parking&viewbox=${a.lng},${b.lat},${b.lng},${a.lat}&bounded=1&limit=20`).then(r => r.json())).catch(() => [])
+    Promise.resolve([])
   ]);
   let road = null;
   const g = rev?.geojson;
@@ -110,22 +110,80 @@ window.geo = {
 window.approachUI = async function({box, driveA, svA, lat, lng, isCurrent, onFound}){
   const set = (a, href, text) => { if (!a) return; a.href = href; const t = a.querySelector('.nl-btn__t'); if (t && text) t.textContent = text; };
   set(svA, sv(lat, lng), 'Street View · recherche');
-  if (box) box.innerHTML = '<p class="lab mut">Recherche du parking et de la route les plus proches</p>';
+
   let r;
   try{ r = await approach(lat, lng); }catch(e){ r = null; }
   if (isCurrent && !isCurrent()) return;
-  if (!r){ if (box) box.innerHTML = '<p class="lab mut">OpenStreetMap ne répond pas. Rouvre la fiche plus tard pour voir le parking.</p>'; set(svA, sv(lat, lng), 'Street View · sur place'); return; }
+  if (!r){ if (box) box.innerHTML = ''; set(svA, sv(lat, lng), 'Street View · sur place'); return; }
   const {road, parks} = r, park = parks[0];
   if (road) set(svA, road.dist < 15 ? sv(lat, lng) : sv(road.lat, road.lng, road.heading), road.dist < 15 ? 'Street View · sur place' : `Street View · route à ${dist(road.dist)}`);
   else set(svA, sv(lat, lng), 'Street View · aucune route à 4 km');
-  const target = park && (!road || park.d < road.dist + 1500) ? park : road;
-  if (target) set(driveA, drive(target.lat, target.lng), target === park ? 'En voiture jusqu’au parking' : 'En voiture jusqu’à la route');
-  if (box){
-    const rows = [];
-    parks.forEach((p, i) => rows.push(`<div class="st"><span class="lab mut">${i ? 'Autre parking' : 'Parking le plus proche'}</span><b>${esc(p.name || 'Parking sans nom')}</b><span class="lab soft">${dist(p.d)} à vol d’oiseau${p.fee === 'yes' ? ' · payant' : ''} · <a href="${drive(p.lat, p.lng)}" target="_blank" rel="noopener">y aller</a> · <a href="${sv(p.lat, p.lng)}" target="_blank" rel="noopener">Street View</a></span></div>`));
-    if (road) rows.push(`<div class="st"><span class="lab mut">Route carrossable la plus proche</span><b>${esc(road.name || 'Route sans nom')}</b><span class="lab soft">${dist(road.dist)} à vol d’oiseau · <a href="${drive(road.lat, road.lng)}" target="_blank" rel="noopener">y aller</a></span></div>`);
-    box.innerHTML = rows.join('') || '<p class="lab mut">Aucun parking ni route carrossable à 4 km.</p>';
-  }
-  onFound?.(r);
+  if (box) box.innerHTML = '';
+};
+}
+/* Deep search on one place: open sources queried live, targeted web searches, and a full research prompt for Claude */
+{
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const strip = s => String(s || '').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
+const link = (href, t) => `<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`;
+const WP = 'https://fr.wikipedia.org/w/api.php?format=json&origin=*&';
+window.deepSearch = async function(el, {name, place, kind, kw, lat, lng, caves}){
+  const q = `"${name}"`, qp = `${q} ${place || ''}`.trim();
+  const g = s => 'https://www.google.com/search?q=' + encodeURIComponent(s);
+  const prompt = `Fais une recherche approfondie sur ${kind} « ${name} »${place ? ` (${place})` : ''}, coordonnées GPS ${(+lat).toFixed(6)}, ${(+lng).toFixed(6)}. Je prépare une sortie d’exploration. Je veux : 1) l’accès exact (où se garer, sentier, temps de marche, repères) ; 2) l’état actuel et l’accessibilité (fermeture, interdiction, propriété, saison) ; 3) l’histoire ; 4) les dangers et le matériel nécessaire ; 5) les topos, plans ou documents ; 6) des récits et photos récents (forums, blogs, réseaux sociaux). Cite toutes les sources avec leurs liens et signale ce qui est incertain.`;
+  el.innerHTML = `<section class="sec deep" id="s-deep"><h2><span class="lab">↗</span>Recherche approfondie</h2>
+    <a class="nl-btn nl-btn--block nl-btn--main" href="https://claude.ai/new?q=${encodeURIComponent(prompt)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">AI</span><span class="nl-btn__t">Recherche complète avec Claude</span><span class="nl-btn__ar"><i>→</i></span></a>
+    <p class="lab mut" style="margin:8px 0 0">Ouvre Claude avec une demande prête : accès, état, histoire, dangers, topos, récits, sources.</p>
+    <h3 class="lab mut gh">Recherches web ciblées</h3>
+    <div class="links" style="margin:8px 0 0">${link(g(qp), 'Web')}${link(g(qp) + '&tbm=isch', 'Images')}${link('https://www.youtube.com/results?search_query=' + encodeURIComponent(`${name} ${kw || ''}`), 'Vidéos')}${link(g(`${q} filetype:pdf`), 'PDF et topos')}${link(g(`${q} (forum OR blog OR récit OR sortie OR "compte rendu")`), 'Récits et forums')}${link(g(`${q} ${kw || ''} accès parking`), 'Accès')}${link(g(`${q} (interdit OR fermé OR arrêté OR danger)`), 'Interdictions')}</div>
+    <div id="dsRes"><p class="lab mut" style="margin-top:20px">Interrogation des sources ouvertes</p></div></section>`;
+  el.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+  const box = el.querySelector('#dsRes');
+  const parts = [];
+  const add = () => { box.innerHTML = parts.join('') || '<p class="lab mut" style="margin-top:20px">Rien trouvé dans les sources ouvertes. Utilise les recherches ci-dessus ou Claude.</p>'; };
+  const block = (title, rows) => rows.length ? `<h3 class="lab mut gh">${title}</h3>${rows.join('')}` : '';
+  const card = (t, meta, body, href) => `<div class="card"><h3>${href ? link(href, esc(t)) : esc(t)}</h3>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${body ? `<div class="body">${esc(body)}</div>` : ''}</div>`;
+  await Promise.allSettled([
+    fetch(WP + 'action=query&list=search&srlimit=6&srsearch=' + encodeURIComponent(q)).then(r => r.json()).then(j => {
+      parts.push(block('Wikipédia · articles qui citent ce nom', (j.query?.search || []).map(x => card(x.title, `${x.wordcount} mots`, strip(x.snippet) + '…', 'https://fr.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_'))))));
+    }),
+    fetch(WP + `action=query&list=geosearch&gsradius=3000&gslimit=8&gscoord=${lat}|${lng}`).then(r => r.json()).then(j => {
+      parts.push(block('Wikipédia · articles à moins de 3 km', (j.query?.geosearch || []).map(x => card(x.title, `${Math.round(x.dist)} m`, '', 'https://fr.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_'))))));
+    }),
+    caves ? fetch('https://api.grottocenter.org/api/v1/advanced-search', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({query: name, entity:'entrances', size:8})}).then(r => r.json()).then(j => {
+      parts.push(block('Grottocenter · entrées au même nom', (j.results || []).map(x => card(x.name, [x.city, x.cave?.depth && '−' + x.cave.depth + ' m', x.cave?.length && x.cave.length + ' m de long'].filter(Boolean).join(' · '), '', './?cave=' + x.id))));
+    }) : null,
+    fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&list=search&srnamespace=6&srlimit=1&srsearch=' + encodeURIComponent(q)).then(r => r.json()).then(j => {
+      const n = j.query?.searchinfo?.totalhits || 0;
+      if (n) parts.push(block('Wikimedia Commons', [card(`${n} fichier${n > 1 ? 's' : ''} citant ce nom`, '', '', 'https://commons.wikimedia.org/w/index.php?ns6=1&search=' + encodeURIComponent(q))]));
+    }),
+  ].filter(Boolean));
+  add();
+};
+}
+/* Loading gauge: one line per source (waiting, done, failed), a bar, and a clear "all loaded" state */
+{
+let el, st = {}, t0 = 0, tick, gen = 0;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function draw(){
+  if (!el) return;
+  const names = Object.keys(st), done = names.filter(n => st[n].s !== 'wait').length, all = done === names.length;
+  const sec = Math.round((Date.now() - t0) / 1000);
+  el.className = 'ld' + (all ? ' ok' : '');
+  el.innerHTML = `<div class="ldh lab"><b>${all ? 'Tout est chargé' : `Chargement ${done}/${names.length}`}</b><span class="mut">${all ? '' : sec + ' s'}</span></div>
+    <div class="ldb"><i style="width:${names.length ? Math.max(6, done / names.length * 100) : 0}%"></i></div>
+    <ul class="lab">${names.map(n => `<li class="${st[n].s}"><span>${st[n].s === 'wait' ? '…' : st[n].s === 'ok' ? '✓' : '✕'}</span>${esc(n)}<em>${esc(st[n].note || (st[n].s === 'wait' ? 'en cours' : ''))}</em></li>`).join('')}</ul>`;
+  if (all){ clearInterval(tick); const g = gen; setTimeout(() => { if (g === gen && el) el.classList.add('fade'); }, 4000); }
+}
+window.loader = {
+  start(names){
+    el = el || Object.assign(document.createElement('div'), {className: 'ld'});
+    if (!el.isConnected) document.getElementById('map').appendChild(el);
+    gen++; st = {}; t0 = Date.now(); names.forEach(n => st[n] = {s: 'wait'});
+    clearInterval(tick); tick = setInterval(draw, 1000); draw();
+  },
+  done(name, ok = true, note = ''){ if (!st[name]) return; st[name] = {s: ok ? 'ok' : 'ko', note}; draw(); },
+  wrap(name, p, note){ return p.then(v => { this.done(name, true, typeof note === 'function' ? note(v) : note); return v; }, e => { if (e?.name !== 'AbortError') this.done(name, false, 'indisponible'); throw e; }); },
+  hide(){ gen++; clearInterval(tick); if (el) el.classList.add('fade'); },
 };
 }
