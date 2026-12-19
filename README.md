@@ -1,5 +1,5 @@
-# Explorateur de grottes
+# Cave Index
 
-Carte et fiches détaillées des grottes, à partir des données publiques de [Grottocenter](https://grottocenter.org) (ODbL / CC BY-SA) et des photos de Wikimedia Commons.
+Map and detailed sheets of caves worldwide, from [Grottocenter](https://grottocenter.org) open data (ODbL / CC BY-SA) and Wikimedia Commons photos, loaded live in the browser. Styled with the NEOLIPTUS design system.
 
-Ouvrir : https://neoliptusvfx.github.io/explorateur-grottes/
+Open: https://neoliptusvfx.github.io/explorateur-grottes/
