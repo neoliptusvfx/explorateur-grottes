@@ -86,7 +86,8 @@ async function overpass(b, signal){
   signal?.addEventListener('abort', () => ctrls.forEach(c => c.abort()));
   const one = async (u, i) => {
     if (signal?.aborted || ctrls[i].signal.aborted) throw new DOMException('', 'AbortError');
-    const r = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal});
+    const tm = setTimeout(() => ctrls[i].abort(), 60000);
+    const r = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal}).finally(() => clearTimeout(tm));
     if (!r.ok) throw new Error('OSM ' + r.status);
     const j = await r.json();
     if (!j.elements) throw new Error('OSM empty');
