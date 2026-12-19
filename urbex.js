@@ -247,7 +247,7 @@ function openDet(id, fly){
   const e = all.get(id) || (favs[id] && {id, name:favs[id].name, lat:favs[id].lat, lng:favs[id].lng, cat:favs[id].cat || 'other', status:favs[id].status2 || '', tags:{}, src:''});
   if (!e) return;
   if (!all.has(id)) all.set(id, e);
-  current = id; render();
+  current = id; goLayer.clearLayers(); render();
   if (fly) map.flyTo([e.lat, e.lng], Math.max(map.getZoom(), 16), {duration:.6});
   const box = $('det'), t = e.tags || {}, f = favs[id];
   const ll = `${(+e.lat).toFixed(5)}, ${(+e.lng).toFixed(5)}`;
@@ -264,13 +264,26 @@ function openDet(id, fly){
   box.classList.add('on');
   box.innerHTML = `
   <div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">${esc(e.osm ? 'OSM ' + e.osm : e.qid || '')}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Fait' : '+ À faire') : ''}</span></div>
-  <nav class="dnav lab">${secs.map(s => `<a href="#s-${s[0]}">${s[1]}</a>`).join('')}</nav>
+  <nav class="dnav lab"><a href="#s-go">Y aller</a>${secs.map(s => `<a href="#s-${s[0]}">${s[1]}</a>`).join('')}</nav>
   <div class="hero">${pic(e) ? `<img src="${esc(e.file ? thumbUrl(e.file, 1280) : pic(e))}" alt="${esc(label(e))}" id="heroImg">` : '<span class="nl-placeholder">[ pas de photo ]</span>'}</div>
   <div class="dh">
     <div class="lab mut">${esc(catName(e.cat))}${e.status ? ' · ' + esc(e.status) : ''}</div>
     <h1 style="${label(e).length > 28 ? 'font-size:clamp(32px,7vw,48px)' : ''}">${esc(label(e))}</h1>
     <div class="lab soft" id="place">${esc([t['addr:city'], t['addr:street']].filter(Boolean).join(' · '))}</div>
   </div>
+  <section class="sec go" id="s-go"><h2><span class="lab">01</span>Y aller</h2>
+    <div class="gps">
+      <span class="lab mut">GPS WGS84 · ${e.src === 'Wikidata' ? 'position Wikidata' : 'position OpenStreetMap'}</span>
+      <b>${(+e.lat).toFixed(6)}, ${(+e.lng).toFixed(6)}</b>
+      <span class="lab soft">${geo.dms(e.lat, e.lng)}</span>
+      <div class="links"><button id="cpy">Copier</button><a href="${geo.apple(e.lat, e.lng, label(e))}" target="_blank" rel="noopener">Plans</a><a href="${geo.gmaps(e.lat, e.lng)}" target="_blank" rel="noopener">Google Maps</a>${ext(`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}&basemap=satellite`, 'Vue satellite')}<a href="${geo.ign(e.lat, e.lng)}" target="_blank" rel="noopener">Carte IGN</a><button id="gpx1">GPX</button></div>
+    </div>
+    <div class="start" id="goStart"></div>
+    <div class="acts2 goacts">
+      <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">En voiture</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
+    </div>
+  </section>
   <div class="stats">
     ${stat('Type', String(kind).replace(/_/g, ' ') || catName(e.cat))}${stat('État', e.status)}
     ${stat('Construit', yr(t.start_date || t.construction_date) || e.start)}${stat('Fermé', yr(t.end_date || t['abandoned:date'] || t['disused:date']) || e.end)}
@@ -278,32 +291,35 @@ function openDet(id, fly){
     ${stat('Étages', t['building:levels'])}${stat('Source', e.src)}
   </div>
   <div class="haz lab">${haz.map(h => `<span class="w">${esc(h)}</span>`).join('')}${t.access && t.access !== 'yes' ? `<span class="w">Accès ${esc(t.access)}</span>` : ''}<span>Propriété privée probable</span></div>
-  <div class="acts">
-    ${btn('fTodo', '01', f?.status === 'todo' ? 'Enregistré · retirer' : 'À faire', !f)}
-    <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lng}`, '02', 'Itinéraire')}${btn('fDone', '03', f?.status === 'done' ? 'Annuler' : 'Fait')}</div>
-    <a class="nl-btn nl-btn--block" id="svBtn" href="#" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">04</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
-  </div>
-  <div class="links"><button id="cpy">Copier GPS ${esc(ll)}</button><button id="gpx1">GPX</button>
-    ${ext(`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}&basemap=satellite`, 'Vue satellite')}
-    ${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
-    ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + ' abandonné') + ' ' + (t['addr:city'] || '') + ' urbex')}`, 'Web')}</div>
+  <div class="acts" style="margin-top:16px"><div class="acts2">${btn('fTodo', '+', f?.status === 'todo' ? 'À faire · retirer' : 'À faire', !f)}${btn('fDone', '✓', f?.status === 'done' ? 'Fait · annuler' : 'Fait')}</div></div>
+  <div class="links">${e.osm ? ext(`https://www.openstreetmap.org/${e.osm}`, 'OpenStreetMap') : ''}${e.qid ? ext(`https://www.wikidata.org/wiki/${e.qid}`, 'Wikidata') : ''}${e.wp ? ext(wpUrl(e.wp), 'Wikipédia') : ''}
+    ${ext(`https://www.google.com/search?q=${encodeURIComponent((e.name || catName(e.cat) + ' abandonné') + ' ' + (t['addr:city'] || '') + ' urbex')}`, 'Chercher sur le web')}</div>
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Accès, état, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
-  ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 1).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
+  ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 2).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
   box.scrollTop = 0;
   $('xDet').onclick = closeDet;
   $('heroImg')?.addEventListener('error', ev => ev.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo indisponible ]'})));
   $('fTodo').onclick = () => setFav(e, 'todo');
   $('fDone').onclick = () => setFav(e, 'done');
-  $('cpy').onclick = ev => navigator.clipboard?.writeText(ll).then(() => ev.target.textContent = 'Copié', () => {});
+  $('cpy').onclick = ev => navigator.clipboard?.writeText(`${(+e.lat).toFixed(6)}, ${(+e.lng).toFixed(6)}`).then(() => ev.target.textContent = 'Copié', () => {});
   $('gpx1').onclick = () => download(`${slug(label(e))}.gpx`, gpx([{id:e.id, name:label(e), lat:e.lat, lng:e.lng, cat:e.cat, note:f?.note}]));
   $('note')?.addEventListener('input', ev => { favs[id].note = ev.target.value; store.set('ux-fav', favs); });
   box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
   sheetInfo(e);
-  streetView($('svBtn'), e.lat, e.lng, () => current === id);
+  approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: e.lat, lng: e.lng, isCurrent: () => current === id, onFound: r => showApproach(e.lat, e.lng, r)});
 }
-function closeDet(){ $('det').classList.remove('on'); current = null; render(); }
+const goLayer = L.layerGroup().addTo(map);
+function showApproach(lat, lng, r){
+  goLayer.clearLayers();
+  const pts = [...(r.parks || []).slice(0, 1).map(p => [p, 'P']), ...(r.road && (!r.parks?.[0] || r.road.dist < r.parks[0].d) ? [[r.road, 'R']] : [])];
+  for (const [p, t] of pts){
+    L.polyline([[p.lat, p.lng], [lat, lng]], {color:'#ececee', weight:2, dashArray:'4 6', interactive:false}).addTo(goLayer);
+    L.marker([p.lat, p.lng], {icon: L.divIcon({className:'pmk', html: t, iconSize:[22, 22]}), title: t === 'P' ? 'Parking' : 'Route'}).addTo(goLayer);
+  }
+}
+function closeDet(){ $('det').classList.remove('on'); current = null; goLayer.clearLayers(); render(); }
 
 // ---------- Photos ----------
 const strip = s => s ? String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';

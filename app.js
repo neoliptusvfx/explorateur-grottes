@@ -163,7 +163,7 @@ const abtn = (href, n, t) => `<a class="nl-btn nl-btn--block" href="${esc(href)}
 
 async function openDet(id, fly){
   const box = $('det');
-  current = id; render();
+  current = id; goLayer.clearLayers(); render();
   box.classList.add('on');
   box.innerHTML = `<div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">Chargement de la fiche</span></div>`;
   $('xDet').onclick = closeDet;
@@ -185,8 +185,29 @@ async function openDet(id, fly){
   const q = d.dataQuality || {};
   const qn = {general:'Général', location:'Accès', description:'Description', document:'Documents', rigging:'Équipement', history:'Historique', comment:'Comptes rendus'};
   const live = a => a.filter(x => !x.isDeleted);
+  const acc = live(d.locations || []);
+  const hints = acc.length ? [] : accessHints([...live(d.descriptions || []), ...coms, ...live(d.histories || [])].map(x => x.body));
+  const lat6 = (+d.latitude).toFixed(6), lng6 = (+d.longitude).toFixed(6);
+  const goHtml = `
+    <div class="gps">
+      <span class="lab mut">Entrée · GPS WGS84${d.precision ? ' · précision ±' + esc(d.precision) + ' m' : ''}</span>
+      <b>${lat6}, ${lng6}</b>
+      <span class="lab soft">${geo.dms(d.latitude, d.longitude)}${d.altitude ? ' · alt. ' + fmt(d.altitude) + ' m' : ''}</span>
+      ${d.isSensitive ? '<span class="lab w">Site sensible : la position peut être volontairement approximative</span>' : ''}
+      <div class="links"><button id="cpy">Copier</button><a href="${geo.apple(d.latitude, d.longitude, d.name)}" target="_blank" rel="noopener">Plans</a><a href="${geo.gmaps(d.latitude, d.longitude)}" target="_blank" rel="noopener">Google Maps</a><a href="${geo.ign(d.latitude, d.longitude)}" target="_blank" rel="noopener">Carte IGN</a><button id="gpx1">GPX</button></div>
+    </div>
+    <div class="start" id="goStart"></div>
+    <div class="acts2 goacts">
+      <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">En voiture</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
+    </div>
+    ${trail ? `<p class="lab soft" style="margin:12px 0 0">Marche d’approche : ${esc(time(trail))} d’après les comptes rendus</p>` : ''}
+    <h3 class="lab mut gh">Accès à pied</h3>
+    ${acc.length ? acc.map(x => card(x.title, x, x.body)).join('')
+      : hints.length ? `<div class="card"><h3>Indices tirés de la fiche</h3><div class="meta">Pas de rubrique accès sur Grottocenter</div><div class="body">${hints.map(h => '· ' + md(h)).join('<br>')}</div></div>`
+      : `<p class="empty" style="padding:8px 0">Aucun accès décrit sur Grottocenter. Pars du parking ci-dessus avec la carte IGN, et pense à compléter la fiche.</p>`}`;
   const secs = [
-    ['access', 'Accès', live(d.locations || []).map(x => card(x.title, x, x.body))],
+    ['go', 'Y aller', [goHtml]],
     ['desc', 'Description', live(d.descriptions || []).map(x => card(x.title, x, x.body))],
     ['rig', 'Équipement', live(d.riggings || []).map(x => `<div class="card"><h3>${esc(x.title || 'Équipement')}</h3><div class="meta">${who(x.author)} · ${day(x.dateInscription)}</div><div class="scroll"><table class="rig"><thead><tr><th>Obstacle</th><th>Corde</th><th>Amarrages</th><th>Remarques</th></tr></thead><tbody>${(x.obstacles || []).map(o => `<tr><td>${esc(o.obstacle)}</td><td>${esc(o.rope)}</td><td>${esc(o.anchor)}</td><td>${esc(o.observation)}</td></tr>`).join('')}</tbody></table></div></div>`)],
     ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Recherche de photos</p></div>']],
@@ -207,6 +228,7 @@ async function openDet(id, fly){
     <h1 style="${d.name.length > 28 ? 'font-size:clamp(32px,7vw,48px)' : ''}">${esc(d.name)}</h1>
     <div class="lab soft">${esc(d.city)}${d.county ? ' · ' + esc(d.county) : ''}${c.name && c.name !== d.name ? ' · réseau ' + esc(c.name) : ''}</div>
   </div>
+  ${secs[0][0] === 'go' ? `<section class="sec go" id="s-go"><h2><span class="lab">01</span>Y aller</h2>${goHtml}</section>` : ''}
   <div class="stats">
     ${stat('Profondeur', c.depth ? '−' + fmt(c.depth) + ' m' : '–')}${stat('Développement', c.length ? fmt(c.length) + ' m' : '–')}
     ${stat('Altitude', d.altitude ? fmt(d.altitude) + ' m' : '–')}${stat('Entrées', c.nbEntrances || 1)}
@@ -215,26 +237,22 @@ async function openDet(id, fly){
     ${stat('Temp.', c.temperature && c.temperature + ' °C')}${stat('Découverte', d.discoveryYear)}
   </div>
   <div class="haz lab">${dangers.map(([, t]) => `<span class="w">${t}</span>`).join('')}${c.isDiving ? '<span class="w">Siphons (plongée)</span>' : ''}${notes.map(([, t]) => `<span>${t}</span>`).join('')}${d.isTouristic ? '<span>Grotte touristique</span>' : ''}${!dangers.length && !c.isDiving ? '<span class="mut">Aucun danger signalé</span>' : ''}</div>
-  <div class="acts">
-    ${btn('fTodo', '01', f?.status === 'todo' ? 'Enregistrée · retirer' : 'À faire', !f)}
-    <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}`, '02', 'Itinéraire')}${btn('fDone', '03', f?.status === 'done' ? 'Annuler' : 'Faite')}</div>
-    <a class="nl-btn nl-btn--block" id="svBtn" href="#" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">04</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
-  </div>
-  <div class="links"><button id="cpy">Copier GPS ${esc(ll)}</button><button id="gpx1">GPX</button><a href="https://www.geoportail.gouv.fr/carte?c=${d.longitude},${d.latitude}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes" target="_blank" rel="noopener">Carte IGN</a><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Grottocenter</a><a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city || '') + ' spéléo')}" target="_blank" rel="noopener">Web</a></div>
+  <div class="acts"><div class="acts2">${btn('fTodo', '+', f?.status === 'todo' ? 'À faire · retirer' : 'À faire', !f)}${btn('fDone', '✓', f?.status === 'done' ? 'Faite · annuler' : 'Faite')}</div></div>
+  <div class="links"><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Fiche Grottocenter</a><a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city || '') + ' spéléo')}" target="_blank" rel="noopener">Chercher sur le web</a></div>
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Matériel, équipe, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
-  ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 1).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
+  ${secs.slice(1).map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 2).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
   box.scrollTop = 0;
   $('xDet').onclick = closeDet;
   $('heroImg')?.addEventListener('error', e => e.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo indisponible ]'})));
   $('fTodo').onclick = () => setFav(d, 'todo');
   $('fDone').onclick = () => setFav(d, 'done');
-  $('cpy').onclick = e => navigator.clipboard?.writeText(ll).then(() => e.target.textContent = 'Copié', () => {});
+  $('cpy').onclick = e => navigator.clipboard?.writeText(`${lat6}, ${lng6}`).then(() => e.target.textContent = 'Copié', () => {});
   $('gpx1').onclick = () => download(`${slug(d.name)}.gpx`, gpx([{id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:c.depth, length:c.length, note:f?.note}]));
   $('note')?.addEventListener('input', e => { favs[d.id].note = e.target.value; store.set('gc-fav', favs); });
   box.querySelector('.dnav').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   network(d);
-  streetView($('svBtn'), d.latitude, d.longitude, () => current === id);
+  approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: d.latitude, lng: d.longitude, isCurrent: () => current === id, onFound: r => showApproach(d.latitude, d.longitude, r)});
   sheetPhotos(d, files);
 }
 const card = (title, x, body, extra) => `<div class="card">${title ? `<h3>${esc(title)}</h3>` : ''}<div class="meta">${who(x.author)}${x.dateInscription ? ' · ' + day(x.dateInscription) : ''}${extra ? ' · ' + esc(extra) : ''}${x.language && x.language !== 'fra' ? ' · ' + esc(x.language) : ''}</div><div class="body">${md(body)}</div></div>`;
@@ -246,7 +264,26 @@ function network(d){
       : `<button class="it" data-id="${i}"><span class="th"><span>#${String(n + 1).padStart(3, '0')}</span></span><span><b>Entrée ${i}</b><span class="m">Hors de la zone chargée</span></span><span class="d"></span></button>`; }).join('');
   el.onclick = e => { const r = e.target.closest('.it'); if (r) openDet(+r.dataset.id, true); };
 }
-function closeDet(){ $('det').classList.remove('on'); current = null; render(); }
+// access hints from free text when the sheet has no "access" entry
+const ACC = /(acc[eè]s|parking|se garer|garer|sentier|chemin|piste|route|depuis (le|la|l')|prendre|suivre|monter|descendre|remonter|travers|GR ?\d|balis|cairn|marque|à (droite|gauche)|minutes? de marche|\d+ ?min)/i;
+function accessHints(bodies){
+  const out = [];
+  for (const b of bodies) for (const sent of String(b || '').replace(/\n+/g, ' ').split(/(?<=[.!?])\s+/)){
+    if (ACC.test(sent) && sent.length > 25 && sent.length < 400 && !out.includes(sent)) out.push(sent.trim());
+    if (out.length >= 8) return out;
+  }
+  return out;
+}
+const goLayer = L.layerGroup().addTo(map);
+function showApproach(lat, lng, r){
+  goLayer.clearLayers();
+  const pts = [...(r.parks || []).slice(0, 1).map(p => [p, 'P']), ...(r.road && (!r.parks?.[0] || r.road.dist < r.parks[0].d) ? [[r.road, 'R']] : [])];
+  for (const [p, t] of pts){
+    L.polyline([[p.lat, p.lng], [lat, lng]], {color:'#ececee', weight:2, dashArray:'4 6', interactive:false}).addTo(goLayer);
+    L.marker([p.lat, p.lng], {icon: L.divIcon({className:'pmk', html: t, iconSize:[22, 22]}), title: t === 'P' ? 'Parking' : 'Route'}).addTo(goLayer);
+  }
+}
+function closeDet(){ $('det').classList.remove('on'); current = null; goLayer.clearLayers(); render(); }
 
 // ---------- Photos ----------
 const gcPhoto = f => f && f.thumbnails ? {m: f.thumbnails.medium || f.thumbnails.small || f.completePath, l: f.thumbnails.large || f.completePath, full: f.completePath} : 0;

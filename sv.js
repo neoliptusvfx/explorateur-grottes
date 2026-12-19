@@ -1,10 +1,9 @@
-/* Nearest Street View: closest drivable road to a point (OpenStreetMap), opened in Google Street View facing the point */
+/* Approach: nearest drivable road + nearest car parks (OpenStreetMap), Street View facing the site, GPS formats */
 {
 const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
 const cache = new Map();
 const rad = Math.PI / 180;
-// local metric projection around the target
 const proj = (o, p) => ({x: (p.lng - o.lng) * 111320 * Math.cos(o.lat * rad), y: (p.lat - o.lat) * 110540});
 const unproj = (o, q) => ({lat: o.lat + q.y / 110540, lng: o.lng + q.x / (111320 * Math.cos(o.lat * rad))});
 function closestOnSeg(a, b){
@@ -12,8 +11,7 @@ function closestOnSeg(a, b){
   const t = l ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / l)) : 0;
   return {x: a.x + t * dx, y: a.y + t * dy};
 }
-async function query(o, r){
-  const q = `[out:json][timeout:15];way(around:${r},${o.lat},${o.lng})[highway~"^(${ROADS})$"];out geom;`;
+async function query(q){
   const ctrls = MIRRORS.map(() => new AbortController());
   return Promise.any(MIRRORS.map(async (u, i) => {
     const res = await fetch(u, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'content-type':'application/x-www-form-urlencoded'}, signal: ctrls[i].signal});
@@ -24,47 +22,68 @@ async function query(o, r){
     return j.elements;
   }));
 }
-async function find(lat, lng){
+async function retry(q){
+  for (let k = 0; ; k++){ try{ return await query(q); }catch(e){ if (k >= 2) throw e; await new Promise(z => setTimeout(z, 3000)); } }
+}
+async function approach(lat, lng){
   const o = {lat: +lat, lng: +lng}, key = o.lat.toFixed(4) + ',' + o.lng.toFixed(4);
   if (cache.has(key)) return cache.get(key);
-  let best = null;
+  let road = null, parks = [];
   for (const r of [400, 4000]){
-    let ways;
-    for (let k = 0; ; k++){ try{ ways = await query(o, r); break; }catch(e){ if (k >= 2) throw e; await new Promise(z => setTimeout(z, 3000)); } }
-    for (const w of ways){
+    const els = await retry(`[out:json][timeout:25];way(around:${r},${o.lat},${o.lng})[highway~"^(${ROADS})$"];out geom;` + (r === 400 ? `nwr(around:4000,${o.lat},${o.lng})[amenity=parking];out center tags 40;` : ''));
+    for (const w of els){
+      if (w.tags?.amenity === 'parking'){
+        const p = {lat: w.lat ?? w.center?.lat, lng: w.lon ?? w.center?.lon};
+        if (p.lat != null){ const q = proj(o, p); parks.push({...p, name: w.tags.name || '', access: w.tags.access || '', fee: w.tags.fee || '', d: Math.round(Math.hypot(q.x, q.y))}); }
+        continue;
+      }
       const pts = (w.geometry || []).map(p => proj(o, {lat: p.lat, lng: p.lon}));
-      const pen = w.tags?.highway === 'service' ? 1.6 : 1; // service roads are rarely covered
+      const pen = w.tags?.highway === 'service' ? 1.6 : 1; // service roads are rarely covered by Street View
       for (let i = 1; i < pts.length; i++){
         const c = closestOnSeg(pts[i - 1], pts[i]), d = Math.hypot(c.x, c.y);
-        if (!best || d * pen < best.score) best = {score: d * pen, d, c, name: w.tags?.name || ''};
+        if (!road || d * pen < road.score) road = {score: d * pen, d, c, name: w.tags?.name || w.tags?.ref || ''};
       }
     }
-    if (best) break;
+    if (road) break;
   }
-  let out = null;
-  if (best){
-    const p = unproj(o, best.c);
-    const heading = (Math.atan2(-best.c.x, -best.c.y) / rad + 360) % 360;
-    out = {lat: p.lat, lng: p.lng, heading: Math.round(heading), dist: Math.round(best.d), road: best.name};
-  }
+  if (road){ const p = unproj(o, road.c); road = {lat: p.lat, lng: p.lng, heading: Math.round((Math.atan2(-road.c.x, -road.c.y) / rad + 360) % 360), dist: Math.round(road.d), name: road.name}; }
+  parks = parks.filter(p => !/^(private|no|customers)$/.test(p.access)).sort((a, b) => a.d - b.d).slice(0, 3);
+  const out = {road, parks};
   cache.set(key, out);
   return out;
 }
-const url = (lat, lng, h) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${(+lat).toFixed(6)},${(+lng).toFixed(6)}${h != null ? '&heading=' + h : ''}&pitch=0&fov=90`;
-const distTxt = d => d < 1000 ? d + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km';
-// fill a link: opens Street View on the site at once, then on the nearest road once found
-window.streetView = async function(a, lat, lng, isCurrent){
-  if (!a) return;
-  const t = a.querySelector('.nl-btn__t') || a;
-  a.href = url(lat, lng);
-  t.textContent = 'Street View · recherche de la route';
-  try{
-    const r = await find(lat, lng);
-    if (isCurrent && !isCurrent()) return;
-    if (!r){ t.textContent = 'Street View · aucune route à 4 km'; return; }
-    a.href = r.dist < 15 ? url(lat, lng) : url(r.lat, r.lng, r.heading);
-    t.textContent = r.dist < 15 ? 'Street View · sur place' : `Street View · route à ${distTxt(r.dist)}`;
-    a.title = r.road ? `Depuis ${r.road}, tourné vers le site` : 'Depuis la route la plus proche, tourné vers le site';
-  }catch(e){ if (!isCurrent || isCurrent()) t.textContent = 'Street View · sur place'; }
+const sv = (lat, lng, h) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${(+lat).toFixed(6)},${(+lng).toFixed(6)}${h != null ? '&heading=' + h : ''}&pitch=0&fov=90`;
+const drive = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${(+lat).toFixed(6)},${(+lng).toFixed(6)}&travelmode=driving`;
+const dist = d => d < 1000 ? d + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dms = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d - m / 60) * 3600).toFixed(1); return `${d}°${String(m).padStart(2, '0')}'${s.padStart(4, '0')}"${v >= 0 ? pos : neg}`; };
+window.geo = {
+  dms: (lat, lng) => `${dms(+lat, 'N', 'S')} ${dms(+lng, 'E', 'O')}`,
+  dist, drive, sv,
+  apple: (lat, lng, name) => `https://maps.apple.com/?ll=${(+lat).toFixed(6)},${(+lng).toFixed(6)}&q=${encodeURIComponent(name || 'Point')}`,
+  gmaps: (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${(+lat).toFixed(6)},${(+lng).toFixed(6)}`,
+  ign: (lat, lng) => `https://www.geoportail.gouv.fr/carte?c=${(+lng).toFixed(6)},${(+lat).toFixed(6)}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes`,
+};
+// Fill the start-point box, the drive button and the Street View button of a sheet
+window.approachUI = async function({box, driveA, svA, lat, lng, isCurrent, onFound}){
+  const set = (a, href, text) => { if (!a) return; a.href = href; const t = a.querySelector('.nl-btn__t'); if (t && text) t.textContent = text; };
+  set(svA, sv(lat, lng), 'Street View · recherche');
+  if (box) box.innerHTML = '<p class="lab mut">Recherche du parking et de la route les plus proches</p>';
+  let r;
+  try{ r = await approach(lat, lng); }catch(e){ r = null; }
+  if (isCurrent && !isCurrent()) return;
+  if (!r){ if (box) box.innerHTML = '<p class="lab mut">OpenStreetMap ne répond pas. Rouvre la fiche plus tard pour voir le parking.</p>'; set(svA, sv(lat, lng), 'Street View · sur place'); return; }
+  const {road, parks} = r, park = parks[0];
+  if (road) set(svA, road.dist < 15 ? sv(lat, lng) : sv(road.lat, road.lng, road.heading), road.dist < 15 ? 'Street View · sur place' : `Street View · route à ${dist(road.dist)}`);
+  else set(svA, sv(lat, lng), 'Street View · aucune route à 4 km');
+  const target = park && (!road || park.d < road.dist + 1500) ? park : road;
+  if (target) set(driveA, drive(target.lat, target.lng), target === park ? 'En voiture jusqu’au parking' : 'En voiture jusqu’à la route');
+  if (box){
+    const rows = [];
+    parks.forEach((p, i) => rows.push(`<div class="st"><span class="lab mut">${i ? 'Autre parking' : 'Parking le plus proche'}</span><b>${esc(p.name || 'Parking sans nom')}</b><span class="lab soft">${dist(p.d)} à vol d’oiseau${p.fee === 'yes' ? ' · payant' : ''} · <a href="${drive(p.lat, p.lng)}" target="_blank" rel="noopener">y aller</a> · <a href="${sv(p.lat, p.lng)}" target="_blank" rel="noopener">Street View</a></span></div>`));
+    if (road) rows.push(`<div class="st"><span class="lab mut">Route carrossable la plus proche</span><b>${esc(road.name || 'Route sans nom')}</b><span class="lab soft">${dist(road.dist)} à vol d’oiseau · <a href="${drive(road.lat, road.lng)}" target="_blank" rel="noopener">y aller</a></span></div>`);
+    box.innerHTML = rows.join('') || '<p class="lab mut">Aucun parking ni route carrossable à 4 km.</p>';
+  }
+  onFound?.(r);
 };
 }
