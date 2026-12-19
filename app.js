@@ -4,7 +4,7 @@ const API = 'https://api.grottocenter.org/api/v1';
 const GC = 'https://grottocenter.org';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = n => n == null ? '–' : Number(n).toLocaleString('en-GB').replace(/,/g, ' ');
+const fmt = n => n == null ? '–' : Number(n).toLocaleString('fr-FR').replace(/,/g, ' ');
 const store = {
   get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
@@ -15,9 +15,9 @@ const mobile = () => matchMedia('(max-width:820px)').matches;
 async function api(path, opts){
   const r = await fetch(API + path, opts);
   const rem = r.headers.get('RateLimit-Remaining');
-  if (rem != null && !path.startsWith('/geoloc')) $('rate').textContent = `${rem} req left`;
-  if (r.status === 429){ const w = r.headers.get('Retry-After'); throw new Error(`Grottocenter limit reached. Retry in ${w ? Math.ceil(w/60) + ' min' : 'a few minutes'}.`); }
-  if (!r.ok) throw new Error('API error ' + r.status);
+  if (rem != null && !path.startsWith('/geoloc')) $('rate').textContent = `${rem} requêtes restantes`;
+  if (r.status === 429){ const w = r.headers.get('Retry-After'); throw new Error(`Limite Grottocenter atteinte. Réessaie dans ${w ? Math.ceil(w/60) + ' min' : 'quelques minutes'}.`); }
+  if (!r.ok) throw new Error('Erreur API ' + r.status);
   return r.json();
 }
 const detCache = new Map();
@@ -31,19 +31,19 @@ const ign = l => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSIO
 const topoUrl = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
 const base = {
   'Topo': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:''}),
-  'IGN map': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:''}),
-  'IGN aerial': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'), {maxZoom:19, attribution:'© IGN', mode:''}),
-  'Satellite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri', mode:''}),
-  'Night topo': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:'night'}),
-  'Night IGN': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
+  'Carte IGN': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'Photo aérienne IGN': L.tileLayer(ign('ORTHOIMAGERY.ORTHOPHOTOS'), {maxZoom:19, attribution:'© IGN', mode:''}),
+  'Satellite': L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri'}), L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:19})]),
+  'Topo nuit': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:'night'}),
+  'IGN nuit': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
 };
 const view = store.get('gc-view', {c:[45.38,5.82], z:11});
-const layerName = store.get('gc-layer2', 'Topo');
+const layerName = store.get('gc-layer3', 'Satellite');
 const coarse = matchMedia('(pointer:coarse)').matches;
-const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Topo']]});
+const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Satellite']]});
 const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
-setMode(base[layerName] || base['Topo']);
-map.on('baselayerchange', e => { setMode(e.layer); store.set('gc-layer2', e.name); });
+setMode(base[layerName] || base['Satellite']);
+map.on('baselayerchange', e => { setMode(e.layer); store.set('gc-layer3', e.name); });
 L.control.layers(base, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
@@ -66,7 +66,7 @@ async function load(){
   store.set('gc-view', {c:[map.getCenter().lat, map.getCenter().lng], z:map.getZoom()});
   if (area > 34000){ $('zoomMsg').hidden = false; render(); return; }
   $('zoomMsg').hidden = true;
-  $('hudCount').textContent = 'Loading';
+  $('hudCount').textContent = 'Chargement';
   ctrl?.abort(); ctrl = new AbortController();
   try{
     const q = `sw_lat=${sw.lat.toFixed(5)}&sw_lng=${sw.lng.toFixed(5)}&ne_lat=${ne.lat.toFixed(5)}&ne_lng=${ne.lng.toFixed(5)}`;
@@ -125,7 +125,7 @@ const row = (e, i) => `<button class="it" data-id="${e.id}">
   ${thumb(e.id, '#' + String(i + 1).padStart(3, '0'))}
   <span><b>${favs[e.id] ? (favs[e.id].status === 'done' ? '✓ ' : '+ ') : ''}${esc(e.name)}</b>
   <span class="m">${esc(e.city || '')}${e.caveName && e.caveName !== e.name ? ' · ' + esc(e.caveName) : ''}${e.aestheticism ? ' · ' + e.aestheticism + '/10' : ''}</span></span>
-  <span class="d">${e.depth ? '−' + fmt(e.depth) + ' m' : '–'}<small>${e.fromMe != null && me ? (e.fromMe < 10 ? e.fromMe.toFixed(1) : Math.round(e.fromMe)) + ' km away' : e.length ? fmt(e.length) + ' m long' : ''}</small></span></button>`;
+  <span class="d">${e.depth ? '−' + fmt(e.depth) + ' m' : '–'}<small>${e.fromMe != null && me ? (e.fromMe < 10 ? e.fromMe.toFixed(1) : Math.round(e.fromMe)) + ' km' : e.length ? fmt(e.length) + ' m de long' : ''}</small></span></button>`;
 
 function render(){
   const rows = filtered();
@@ -136,15 +136,15 @@ function render(){
     const m = L.circleMarker([e.latitude, e.longitude], sel ? {radius: radius(e.depth) + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
       : f ? {radius: radius(e.depth) + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
       : {radius: radius(e.depth), color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity:.55 + alpha(e.depth) * .4});
-    if (!coarse) m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="">` : '') + `${esc(e.name)}<br><small>${e.depth ? '−' + fmt(e.depth) + ' M' : ''}${e.length ? ' · ' + fmt(e.length) + ' M LONG' : ''}</small>`, {direction:'top', offset:[0, -6]});
+    if (!coarse) m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="">` : '') + `${esc(e.name)}<br><small>${e.depth ? '−' + fmt(e.depth) + ' M' : ''}${e.length ? ' · ' + fmt(e.length) + ' M DE LONG' : ''}</small>`, {direction:'top', offset:[0, -6]});
     m.on('click', () => openDet(e.id));
     m.addTo(layer);
   });
   const n = fmt(rows.length);
-  $('stat').textContent = `${n} caves`;
-  $('hudCount').textContent = `${n} entrances in view`;
-  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(row).join('') + (rows.length > 300 ? '<p class="empty lab">First 300 shown. Zoom in or filter.</p>' : '')
-    : '<p class="empty">No cave matches here. Move the map or loosen the filters.</p>';
+  $('stat').textContent = `${n} grottes`;
+  $('hudCount').textContent = `${n} entrées visibles`;
+  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(row).join('') + (rows.length > 300 ? '<p class="empty lab">300 premières affichées. Zoome ou filtre.</p>' : '')
+    : '<p class="empty">Aucune grotte ici. Déplace la carte ou assouplis les filtres.</p>';
 }
 $('list').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(+r.dataset.id, true); });
 
@@ -156,7 +156,7 @@ function md(s){
   return h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 }
 const who = a => a ? esc(a.nickname || a) : '';
-const day = d => d ? new Date(d).toLocaleDateString('en-GB') : '';
+const day = d => d ? new Date(d).toLocaleDateString('fr-FR') : '';
 const time = t => t ? t.replace(/:00$/, '').replace(/^0?(\d+):/, '$1h') : '';
 const btn = (id, n, t, main) => `<button class="nl-btn nl-btn--block${main ? ' nl-btn--main' : ''}" id="${id}"><span class="nl-btn__tx"></span><span class="nl-btn__n">${n}</span><span class="nl-btn__t">${t}</span><span class="nl-btn__ar"><i>→</i></span></button>`;
 const abtn = (href, n, t) => `<a class="nl-btn nl-btn--block" href="${esc(href)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">${n}</span><span class="nl-btn__t">${t}</span><span class="nl-btn__ar"><i>→</i></span></a>`;
@@ -165,7 +165,7 @@ async function openDet(id, fly){
   const box = $('det');
   current = id; render();
   box.classList.add('on');
-  box.innerHTML = `<div class="dbar"><button class="lab" id="xDet">← Map</button><span class="lab mut">Loading sheet</span></div>`;
+  box.innerHTML = `<div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">Chargement de la fiche</span></div>`;
   $('xDet').onclick = closeDet;
   let d;
   try{ d = await getEntrance(id); }catch(e){ box.insertAdjacentHTML('beforeend', `<p class="empty">${esc(e.message)}</p>`); return; }
@@ -174,8 +174,8 @@ async function openDet(id, fly){
   if (!all.has(d.id)) all.set(d.id, {id:d.id, name:d.name, city:d.city, caveId:d.cave?.id, caveName:d.cave?.name, depth:d.cave?.depth, length:d.cave?.length, latitude:d.latitude, longitude:d.longitude});
   const c = d.cave || {}, f = favs[d.id];
   const ll = `${(+d.latitude).toFixed(5)}, ${(+d.longitude).toFixed(5)}`;
-  const dangers = [['dangerFlooding','Flood risk'],['dangerCo2','CO₂'],['dangerRockfall','Rockfall'],['dangerPollution','Pollution'],['isSensitive','Sensitive site'],['hasRules','Access rules']].filter(([k]) => d[k]);
-  const notes = [['hasBat','Bats'],['needCleanGear','Clean gear'],['needStayOnTrail','Stay on trail']].filter(([k]) => d[k]);
+  const dangers = [['dangerFlooding','Risque de crue'],['dangerCo2','CO₂'],['dangerRockfall','Chutes de pierres'],['dangerPollution','Pollution'],['isSensitive','Site sensible'],['hasRules','Règles d’accès']].filter(([k]) => d[k]);
+  const notes = [['hasBat','Chauves-souris'],['needCleanGear','Matériel propre'],['needStayOnTrail','Rester sur le sentier']].filter(([k]) => d[k]);
   const coms = (d.comments || []).filter(x => !x.isDeleted);
   const avg = k => { const v = coms.map(x => x[k]).filter(Boolean); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : null; };
   const trail = coms.map(x => x.eTTrail).find(Boolean), under = coms.map(x => x.eTUnderground).find(Boolean);
@@ -183,52 +183,52 @@ async function openDet(id, fly){
   imgCache[d.id] = gcPhoto(d.featuredFile); saveImg();
   const img = d.featuredFile?.thumbnails?.large || files.find(x => !/topo/i.test(x.doc.type || ''))?.thumbnails?.large;
   const q = d.dataQuality || {};
-  const qn = {general:'General', location:'Access', description:'Description', document:'Documents', rigging:'Rigging', history:'History', comment:'Logs'};
+  const qn = {general:'Général', location:'Accès', description:'Description', document:'Documents', rigging:'Équipement', history:'Historique', comment:'Comptes rendus'};
   const live = a => a.filter(x => !x.isDeleted);
   const secs = [
-    ['access', 'Access', live(d.locations || []).map(x => card(x.title, x, x.body))],
+    ['access', 'Accès', live(d.locations || []).map(x => card(x.title, x, x.body))],
     ['desc', 'Description', live(d.descriptions || []).map(x => card(x.title, x, x.body))],
-    ['rig', 'Rigging', live(d.riggings || []).map(x => `<div class="card"><h3>${esc(x.title || 'Rigging')}</h3><div class="meta">${who(x.author)} · ${day(x.dateInscription)}</div><div class="scroll"><table class="rig"><thead><tr><th>Obstacle</th><th>Rope</th><th>Anchors</th><th>Notes</th></tr></thead><tbody>${(x.obstacles || []).map(o => `<tr><td>${esc(o.obstacle)}</td><td>${esc(o.rope)}</td><td>${esc(o.anchor)}</td><td>${esc(o.observation)}</td></tr>`).join('')}</tbody></table></div></div>`)],
-    ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Searching photos</p></div>']],
-    ['logs', 'Logs', coms.map(x => card(x.title, x, x.body, [x.aestheticism && `rating ${x.aestheticism}/10`, x.caving && `difficulty ${x.caving}/10`, x.eTTrail && `walk ${time(x.eTTrail)}`, x.eTUnderground && `inside ${time(x.eTUnderground)}`].filter(Boolean).join(' · ')))],
-    ['history', 'History', live(d.histories || []).map(x => card(null, x, x.body))],
-    ['docs', 'Documents', [...(d.documents || []), ...(d.caveDocuments || [])].map(doc => `<div class="card"><h3>${esc(doc.title)}</h3><div class="meta">${esc(doc.type || '')}${doc.datePublication ? ' · ' + esc(String(doc.datePublication).slice(0, 4)) : ''}</div>${doc.description ? `<div class="body">${md(doc.description)}</div>` : ''}<div class="links" style="margin:8px 0 0"><a href="${GC}/ui/documents/${doc.id}" target="_blank" rel="noopener">Open document</a></div></div>`)],
-    ['network', 'Network', c.entrances?.length > 1 ? ['<div id="netSec" class="list netl"></div>'] : []],
-    ['data', 'Sheet quality', [`${Object.entries(q.categories || {}).map(([k, v]) => `<div class="q"><span class="lab mut" style="background:none;height:auto">${qn[k] || esc(k)}</span><span><i style="width:${+v || 0}%"></i></span><b>${+v || 0}</b></div>`).join('')}<p class="lab mut" style="margin-top:16px">Created by ${who(d.author)} ${day(d.dateInscription)}${d.reviewer ? ` · reviewed by ${who(d.reviewer)} ${day(d.dateReviewed)}` : ''}</p><div class="links" style="margin:8px 0 0"><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Complete this sheet on Grottocenter</a></div>`]]
+    ['rig', 'Équipement', live(d.riggings || []).map(x => `<div class="card"><h3>${esc(x.title || 'Équipement')}</h3><div class="meta">${who(x.author)} · ${day(x.dateInscription)}</div><div class="scroll"><table class="rig"><thead><tr><th>Obstacle</th><th>Corde</th><th>Amarrages</th><th>Remarques</th></tr></thead><tbody>${(x.obstacles || []).map(o => `<tr><td>${esc(o.obstacle)}</td><td>${esc(o.rope)}</td><td>${esc(o.anchor)}</td><td>${esc(o.observation)}</td></tr>`).join('')}</tbody></table></div></div>`)],
+    ['photos', 'Photos', ['<div id="phSec"><p class="lab mut">Recherche de photos</p></div>']],
+    ['logs', 'Comptes rendus', coms.map(x => card(x.title, x, x.body, [x.aestheticism && `note ${x.aestheticism}/10`, x.caving && `difficulté ${x.caving}/10`, x.eTTrail && `marche ${time(x.eTTrail)}`, x.eTUnderground && `sous terre ${time(x.eTUnderground)}`].filter(Boolean).join(' · ')))],
+    ['history', 'Historique', live(d.histories || []).map(x => card(null, x, x.body))],
+    ['docs', 'Documents', [...(d.documents || []), ...(d.caveDocuments || [])].map(doc => `<div class="card"><h3>${esc(doc.title)}</h3><div class="meta">${esc(doc.type || '')}${doc.datePublication ? ' · ' + esc(String(doc.datePublication).slice(0, 4)) : ''}</div>${doc.description ? `<div class="body">${md(doc.description)}</div>` : ''}<div class="links" style="margin:8px 0 0"><a href="${GC}/ui/documents/${doc.id}" target="_blank" rel="noopener">Ouvrir le document</a></div></div>`)],
+    ['network', 'Réseau', c.entrances?.length > 1 ? ['<div id="netSec" class="list netl"></div>'] : []],
+    ['data', 'Qualité de la fiche', [`${Object.entries(q.categories || {}).map(([k, v]) => `<div class="q"><span class="lab mut" style="background:none;height:auto">${qn[k] || esc(k)}</span><span><i style="width:${+v || 0}%"></i></span><b>${+v || 0}</b></div>`).join('')}<p class="lab mut" style="margin-top:16px">Créée par ${who(d.author)} ${day(d.dateInscription)}${d.reviewer ? ` · relue par ${who(d.reviewer)} ${day(d.dateReviewed)}` : ''}</p><div class="links" style="margin:8px 0 0"><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Compléter cette fiche sur Grottocenter</a></div>`]]
   ].filter(s => s[2].length);
   const stat = (l, v) => v ? `<div><span class="lab mut">${l}</span><b>${v}</b></div>` : '';
 
   box.innerHTML = `
-  <div class="dbar"><button class="lab" id="xDet">← Map</button><span class="lab mut">GC #${d.id}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Done' : '+ To do') : ''}</span></div>
+  <div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">GC #${d.id}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Faite' : '+ À faire') : ''}</span></div>
   <nav class="dnav lab">${secs.map(s => `<a href="#s-${s[0]}">${s[1]}</a>`).join('')}</nav>
-  <div class="hero">${img ? `<img src="${esc(img)}" alt="${esc(d.name)}" id="heroImg">` : '<span class="nl-placeholder">[ no photo ]</span>'}</div>
+  <div class="hero">${img ? `<img src="${esc(img)}" alt="${esc(d.name)}" id="heroImg">` : '<span class="nl-placeholder">[ pas de photo ]</span>'}</div>
   <div class="dh">
     <div class="lab mut">${esc(d.country)} · ${(d.massifs || []).map(m => esc(m.name)).join(', ') || esc(d.region || '')}</div>
     <h1 style="${d.name.length > 28 ? 'font-size:clamp(32px,7vw,48px)' : ''}">${esc(d.name)}</h1>
-    <div class="lab soft">${esc(d.city)}${d.county ? ' · ' + esc(d.county) : ''}${c.name && c.name !== d.name ? ' · network ' + esc(c.name) : ''}</div>
+    <div class="lab soft">${esc(d.city)}${d.county ? ' · ' + esc(d.county) : ''}${c.name && c.name !== d.name ? ' · réseau ' + esc(c.name) : ''}</div>
   </div>
   <div class="stats">
-    ${stat('Depth', c.depth ? '−' + fmt(c.depth) + ' m' : '–')}${stat('Length', c.length ? fmt(c.length) + ' m' : '–')}
-    ${stat('Altitude', d.altitude ? fmt(d.altitude) + ' m' : '–')}${stat('Entrances', c.nbEntrances || 1)}
-    ${stat('Rating', avg('aestheticism') && avg('aestheticism') + '/10')}${stat('Difficulty', avg('caving') && avg('caving') + '/10')}
-    ${stat('Walk in', time(trail))}${stat('Inside', time(under))}
-    ${stat('Temp', c.temperature && c.temperature + ' °C')}${stat('Found', d.discoveryYear)}
+    ${stat('Profondeur', c.depth ? '−' + fmt(c.depth) + ' m' : '–')}${stat('Développement', c.length ? fmt(c.length) + ' m' : '–')}
+    ${stat('Altitude', d.altitude ? fmt(d.altitude) + ' m' : '–')}${stat('Entrées', c.nbEntrances || 1)}
+    ${stat('Note', avg('aestheticism') && avg('aestheticism') + '/10')}${stat('Difficulté', avg('caving') && avg('caving') + '/10')}
+    ${stat('Marche', time(trail))}${stat('Sous terre', time(under))}
+    ${stat('Temp.', c.temperature && c.temperature + ' °C')}${stat('Découverte', d.discoveryYear)}
   </div>
-  <div class="haz lab">${dangers.map(([, t]) => `<span class="w">${t}</span>`).join('')}${c.isDiving ? '<span class="w">Sumps (diving)</span>' : ''}${notes.map(([, t]) => `<span>${t}</span>`).join('')}${d.isTouristic ? '<span>Show cave</span>' : ''}${!dangers.length && !c.isDiving ? '<span class="mut">No hazard listed</span>' : ''}</div>
+  <div class="haz lab">${dangers.map(([, t]) => `<span class="w">${t}</span>`).join('')}${c.isDiving ? '<span class="w">Siphons (plongée)</span>' : ''}${notes.map(([, t]) => `<span>${t}</span>`).join('')}${d.isTouristic ? '<span>Grotte touristique</span>' : ''}${!dangers.length && !c.isDiving ? '<span class="mut">Aucun danger signalé</span>' : ''}</div>
   <div class="acts">
-    ${btn('fTodo', '01', f?.status === 'todo' ? 'Saved · remove' : 'Save to do', !f)}
-    <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}`, '02', 'Route')}${btn('fDone', '03', f?.status === 'done' ? 'Undo' : 'Done')}</div>
+    ${btn('fTodo', '01', f?.status === 'todo' ? 'Enregistrée · retirer' : 'À faire', !f)}
+    <div class="acts2">${abtn(`https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}`, '02', 'Itinéraire')}${btn('fDone', '03', f?.status === 'done' ? 'Annuler' : 'Faite')}</div>
   </div>
-  <div class="links"><button id="cpy">Copy GPS ${esc(ll)}</button><button id="gpx1">GPX</button><a href="https://www.geoportail.gouv.fr/carte?c=${d.longitude},${d.latitude}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes" target="_blank" rel="noopener">IGN map</a><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Grottocenter</a><a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city || '') + ' spéléo')}" target="_blank" rel="noopener">Web</a></div>
-  ${f ? `<div class="note"><label class="lab mut" for="note">My note</label><textarea id="note" placeholder="Gear, team, planned date">${esc(f.note || '')}</textarea></div>` : ''}
+  <div class="links"><button id="cpy">Copier GPS ${esc(ll)}</button><button id="gpx1">GPX</button><a href="https://www.geoportail.gouv.fr/carte?c=${d.longitude},${d.latitude}&z=16&l0=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN25TOUR::GEOPORTAIL:OGC:WMTS(1)&permalink=yes" target="_blank" rel="noopener">Carte IGN</a><a href="${GC}/ui/entrances/${d.id}" target="_blank" rel="noopener">Grottocenter</a><a href="https://www.google.com/search?q=${encodeURIComponent(d.name + ' ' + (d.city || '') + ' spéléo')}" target="_blank" rel="noopener">Web</a></div>
+  ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Matériel, équipe, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
   ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 1).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
   box.scrollTop = 0;
   $('xDet').onclick = closeDet;
-  $('heroImg')?.addEventListener('error', e => e.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo unavailable ]'})));
+  $('heroImg')?.addEventListener('error', e => e.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo indisponible ]'})));
   $('fTodo').onclick = () => setFav(d, 'todo');
   $('fDone').onclick = () => setFav(d, 'done');
-  $('cpy').onclick = e => navigator.clipboard?.writeText(ll).then(() => e.target.textContent = 'Copied', () => {});
+  $('cpy').onclick = e => navigator.clipboard?.writeText(ll).then(() => e.target.textContent = 'Copié', () => {});
   $('gpx1').onclick = () => download(`${slug(d.name)}.gpx`, gpx([{id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:c.depth, length:c.length, note:f?.note}]));
   $('note')?.addEventListener('input', e => { favs[d.id].note = e.target.value; store.set('gc-fav', favs); });
   box.querySelector('.dnav').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
@@ -240,8 +240,8 @@ function network(d){
   const el = $('netSec'); if (!el) return;
   const ids = d.cave.entrances.filter(i => i !== d.id);
   el.innerHTML = ids.map((i, n) => { const e = all.get(i);
-    return e ? row({...e, caveName: km({lat:d.latitude, lng:d.longitude}, {lat:e.latitude, lng:e.longitude}).toFixed(1) + ' km away'}, n)
-      : `<button class="it" data-id="${i}"><span class="th"><span>#${String(n + 1).padStart(3, '0')}</span></span><span><b>Entrance ${i}</b><span class="m">Outside loaded area</span></span><span class="d"></span></button>`; }).join('');
+    return e ? row({...e, caveName: km({lat:d.latitude, lng:d.longitude}, {lat:e.latitude, lng:e.longitude}).toFixed(1) + ' km'}, n)
+      : `<button class="it" data-id="${i}"><span class="th"><span>#${String(n + 1).padStart(3, '0')}</span></span><span><b>Entrée ${i}</b><span class="m">Hors de la zone chargée</span></span><span class="d"></span></button>`; }).join('');
   el.onclick = e => { const r = e.target.closest('.it'); if (r) openDet(+r.dataset.id, true); };
 }
 function closeDet(){ $('det').classList.remove('on'); current = null; render(); }
@@ -289,7 +289,7 @@ function showLb(){
   const p = lbList[lbI];
   $('lbImg').src = p.big || p.src; $('lbImg').alt = p.title;
   $('lbN').textContent = `${String(lbI + 1).padStart(2, '0')} / ${String(lbList.length).padStart(2, '0')}`;
-  $('lbCap').innerHTML = `<b>${esc(p.title)}</b>${esc(p.credit || '')}${p.page ? ` · <a href="${esc(p.page)}" target="_blank" rel="noopener">source</a>` : ''}${p.id && p.id !== current ? ` · <a href="#" id="lbOpen">open cave</a>` : ''}`;
+  $('lbCap').innerHTML = `<b>${esc(p.title)}</b>${esc(p.credit || '')}${p.page ? ` · <a href="${esc(p.page)}" target="_blank" rel="noopener">source</a>` : ''}${p.id && p.id !== current ? ` · <a href="#" id="lbOpen">ouvrir la grotte</a>` : ''}`;
   $('lbOpen')?.addEventListener('click', e => { e.preventDefault(); lbClose(); openDet(p.id, true); });
   $('lbPrev').disabled = $('lbNext').disabled = lbList.length < 2;
 }
@@ -324,7 +324,7 @@ async function sheetPhotos(d, files){
     if ($('phSec') !== el) return;
     const list = groups.flatMap(g => g[1]);
     el.innerHTML = groups.map(([label, items]) => `<p class="lab mut" style="margin:16px 0 8px">${esc(label)} · ${items.length}</p><div class="gal" data-g="${esc(label)}"></div>`).join('')
-      + `<p class="lab mut" style="margin-top:12px">${pending ? 'Searching more photos' : list.length ? `${list.length} images. Nearby and name matches can show a neighbouring cave.` : 'No photo found for this cave yet'}</p>`;
+      + `<p class="lab mut" style="margin-top:12px">${pending ? 'Recherche d’autres photos' : list.length ? `${list.length} images. Les photos proches ou au même nom peuvent montrer une grotte voisine.` : 'Aucune photo trouvée pour cette grotte'}</p>`;
     let off = 0;
     el.querySelectorAll('.gal').forEach((g, i) => { const items = groups[i][1], o = off; off += items.length;
       g.innerHTML = items.map((p, j) => `<figure data-i="${o + j}"><img loading="lazy" src="${esc(p.src)}" alt="${esc(p.title)}"><figcaption>${esc(p.title)}<small>${esc(p.sub || '')}</small></figcaption></figure>`).join('');
@@ -339,7 +339,7 @@ async function sheetPhotos(d, files){
   const step = async (fn) => { pending++; try{ await fn(); }catch(e){} pending--; draw(); };
 
   // 1. Grottocenter: this entrance
-  push('Grottocenter', [d.featuredFile && gcItem(d.featuredFile, d.name, 'main photo'), ...files.map(f => gcItem(f, f.doc.title || d.name, f.doc.type || ''))].filter(Boolean), 0);
+  push('Grottocenter', [d.featuredFile && gcItem(d.featuredFile, d.name, 'photo principale'), ...files.map(f => gcItem(f, f.doc.title || d.name, f.doc.type || ''))].filter(Boolean), 0);
   draw();
   const name = niceName(d.name), net = d.cave?.name ? niceName(d.cave.name) : '';
   await Promise.all([
@@ -350,14 +350,14 @@ async function sheetPhotos(d, files){
       const out = imgs.length ? await commons('titles=' + encodeURIComponent(imgs.join('|'))) : [];
       const cats = [...new Set(items.map(i => i.cat).filter(Boolean))].slice(0, 3);
       for (const c of cats) out.push(...await commons(`generator=categorymembers&gcmtype=file&gcmlimit=60&gcmtitle=${encodeURIComponent('Category:' + c)}`));
-      push('Wikidata / Commons category', out.map(p => ({...p, sub: 'Commons · ' + (items[0]?.label || 'Wikidata')})), 1);
+      push('Wikidata / catégorie Commons', out.map(p => ({...p, sub: 'Commons · ' + (items[0]?.label || 'Wikidata')})), 1);
     }),
     // 3. Other entrances of the same network (Grottocenter)
     step(async () => {
       const ids = (d.cave?.entrances || []).filter(i => i !== d.id).slice(0, 8);
       const out = [];
-      for (const i of ids){ try{ const p = await featured(i); if (p) out.push({key: p.full, src: p.m, big: p.l, page: p.full, title: all.get(i)?.name || 'Entrance ' + i, sub: 'Same network', credit: 'Grottocenter', id: i}); }catch(e){ break; } }
-      push('Other entrances of the network', out, 2);
+      for (const i of ids){ try{ const p = await featured(i); if (p) out.push({key: p.full, src: p.m, big: p.l, page: p.full, title: all.get(i)?.name || 'Entrée ' + i, sub: 'Même réseau', credit: 'Grottocenter', id: i}); }catch(e){ break; } }
+      push('Autres entrées du réseau', out, 2);
     }),
     // 4. Commons: geotagged close by, and by name
     step(async () => {
@@ -367,9 +367,9 @@ async function sheetPhotos(d, files){
         commons(`generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent('"' + name + '"')}`),
         net && net !== name ? commons(`generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent('"' + net + '"')}`) : []
       ]);
-      push('Commons · name match', [...byName, ...byNet].map(p => ({...p, sub: 'Commons · name match'})), 3);
-      push('Commons · within 300 m', close.map(p => ({...p, sub: 'Commons · within 300 m'})), 4);
-      push('Commons · cave photos within 1.5 km', wide.filter(p => caveKw.test(p.title)).map(p => ({...p, sub: 'Commons · within 1.5 km'})), 5);
+      push('Commons · même nom', [...byName, ...byNet].map(p => ({...p, sub: 'Commons · même nom'})), 3);
+      push('Commons · à moins de 300 m', close.map(p => ({...p, sub: 'Commons · à moins de 300 m'})), 4);
+      push('Commons · photos de grotte à moins de 1,5 km', wide.filter(p => caveKw.test(p.title)).map(p => ({...p, sub: 'Commons · à moins de 1,5 km'})), 5);
     })
   ]);
   draw();
@@ -378,14 +378,14 @@ async function loadGcPhotos(){
   const todo = filtered().filter(e => !(e.id in imgCache)).sort((a, b) => (b.dataQuality||0) - (a.dataQuality||0)).slice(0, 30);
   const b = $('gcMore'), t = b.querySelector('.nl-btn__t');
   b.setAttribute('aria-busy', 'true'); let n = 0;
-  const work = async () => { while (todo.length){ const e = todo.shift(); try{ await featured(e.id); }catch(err){ $('gcInfo').textContent = err.message; todo.length = 0; } t.textContent = `Loading ${++n}/30`; } };
+  const work = async () => { while (todo.length){ const e = todo.shift(); try{ await featured(e.id); }catch(err){ $('gcInfo').textContent = err.message; todo.length = 0; } t.textContent = `Chargement ${++n}/30`; } };
   await Promise.all([work(), work(), work()]);
-  b.removeAttribute('aria-busy'); t.textContent = 'Load more photos';
+  b.removeAttribute('aria-busy'); t.textContent = 'Charger plus de photos';
   drawGc(); render();
 }
 function drawGc(){
   const rows = filtered(), checked = rows.filter(e => e.id in imgCache), withP = checked.filter(e => imgCache[e.id]);
-  $('gcInfo').textContent = `${withP.length} with photo · ${checked.length} checked · ${rows.length} in view`;
+  $('gcInfo').textContent = `${withP.length} avec photo · ${checked.length} vérifiées · ${rows.length} visibles`;
   gal($('gcGal'), withP.slice(0, 200).map(e => ({id:e.id, src:imgCache[e.id].m, big:imgCache[e.id].l, page:imgCache[e.id].full, title:e.name, sub:[e.city, e.depth ? '−' + fmt(e.depth) + ' m' : ''].filter(Boolean).join(' · '), credit:'Grottocenter'})));
 }
 async function loadCmZone(){
@@ -406,10 +406,10 @@ async function loadCmZone(){
     }
     const seenK = new Set();
     const out = [...wdImgs, ...geo.filter(p => caveKw.test(p.title))].filter(p => { const k = fileKey(p); if (seenK.has(k)) return false; seenK.add(k); return true; })
-      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .5) : null; return {...p, id:n?.id, sub: n ? 'near ' + n.name : 'cave not on the map'}; });
-    $('cmInfo').textContent = out.length ? `${out.length} cave photos in this area (Wikidata + Commons)` : 'No geotagged cave photo here. Try another area.';
+      .map(p => { const n = p.lat != null ? nearest(p.lat, p.lng, .5) : null; return {...p, id:n?.id, sub: n ? 'près de ' + n.name : 'grotte absente de la carte'}; });
+    $('cmInfo').textContent = out.length ? `${out.length} photos de grottes dans cette zone (Wikidata + Commons)` : 'Aucune photo géolocalisée ici. Essaie une autre zone.';
     gal($('cmGal'), out);
-  }catch(e){ $('cmInfo').textContent = 'Wikimedia Commons is not answering. Retry later.'; }
+  }catch(e){ $('cmInfo').textContent = 'Wikimedia Commons ne répond pas. Réessaie plus tard.'; }
   b.removeAttribute('aria-busy');
 }
 $('gcMore').onclick = loadGcPhotos;
@@ -420,7 +420,7 @@ let favF = 'all';
 function setFav(d, status){
   const cur = favs[d.id];
   if (cur?.status === status) delete favs[d.id];
-  else favs[d.id] = {id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:d.cave?.depth, length:d.cave?.length, city:d.city, status, note:cur?.note || '', added:cur?.added || new Date().toISOString(), done: status === 'done' ? new Date().toLocaleDateString('en-GB') : null};
+  else favs[d.id] = {id:d.id, name:d.name, lat:d.latitude, lng:d.longitude, depth:d.cave?.depth, length:d.cave?.length, city:d.city, status, note:cur?.note || '', added:cur?.added || new Date().toISOString(), done: status === 'done' ? new Date().toLocaleDateString('fr-FR') : null};
   store.set('gc-fav', favs);
   renderFav(); openDet(d.id);
 }
@@ -428,22 +428,22 @@ function renderFav(){
   const l = Object.values(favs);
   $('favN').textContent = l.length ? `(${l.length})` : '';
   const shown = l.filter(f => favF === 'all' || f.status === favF).sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
-  $('favList').innerHTML = shown.length ? shown.map((f, i) => row({id:f.id, name:f.name, city:f.city, depth:f.depth, length:f.length, caveName: f.done ? 'done ' + f.done : (f.note || '').slice(0, 40)}, i)).join('')
-    : '<p class="empty">Nothing saved yet. Open a cave and press Save.</p>';
+  $('favList').innerHTML = shown.length ? shown.map((f, i) => row({id:f.id, name:f.name, city:f.city, depth:f.depth, length:f.length, caveName: f.done ? 'faite le ' + f.done : (f.note || '').slice(0, 40)}, i)).join('')
+    : '<p class="empty">Rien d’enregistré. Ouvre une grotte et appuie sur À faire.</p>';
 }
 $('favList').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(+r.dataset.id, true); });
 $('favFilter').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; favF = c.dataset.f; document.querySelectorAll('#favFilter .chip').forEach(x => x.setAttribute('aria-pressed', x === c)); renderFav(); });
 const slug = s => s.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cave';
 const xml = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const gpx = pts => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cave Index" xmlns="http://www.topografix.com/GPX/1/1">\n` +
-  pts.map(p => `<wpt lat="${p.lat}" lon="${p.lng}"><name>${xml(p.name)}</name><desc>${xml([p.depth ? 'Depth ' + p.depth + ' m' : '', p.length ? 'Length ' + p.length + ' m' : '', p.note || ''].filter(Boolean).join(' · '))}</desc><link href="${GC}/ui/entrances/${p.id}"><text>Grottocenter</text></link><sym>Cave</sym></wpt>`).join('\n') + '\n</gpx>';
+  pts.map(p => `<wpt lat="${p.lat}" lon="${p.lng}"><name>${xml(p.name)}</name><desc>${xml([p.depth ? 'Profondeur ' + p.depth + ' m' : '', p.length ? 'Développement ' + p.length + ' m' : '', p.note || ''].filter(Boolean).join(' · '))}</desc><link href="${GC}/ui/entrances/${p.id}"><text>Grottocenter</text></link><sym>Cave</sym></wpt>`).join('\n') + '\n</gpx>';
 function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/gpx+xml'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 $('gpxAll').onclick = () => { const l = Object.values(favs).filter(f => favF === 'all' || f.status === favF); if (l.length) download('saved-caves.gpx', gpx(l)); };
-$('jsonCopy').onclick = e => navigator.clipboard?.writeText(JSON.stringify(favs)).then(() => e.target.textContent = 'Backup copied', () => {});
+$('jsonCopy').onclick = e => navigator.clipboard?.writeText(JSON.stringify(favs)).then(() => e.target.textContent = 'Sauvegarde copiée', () => {});
 $('jsonLoad').onclick = () => { const b = $('jsonBox');
   if (b.hidden){ b.hidden = false; b.focus(); return; }
   try{ const o = JSON.parse(b.value); if (!o || typeof o !== 'object') throw 0; Object.assign(favs, o); store.set('gc-fav', favs); renderFav(); render(); b.value = ''; b.hidden = true; }
-  catch(e){ b.value = ''; b.placeholder = 'Unreadable backup. Paste it again.'; } };
+  catch(e){ b.value = ''; b.placeholder = 'Sauvegarde illisible. Recolle-la.'; } };
 
 // ---------- Tabs, sheet, help ----------
 document.querySelectorAll('.tabs [data-t]').forEach(b => b.onclick = () => {
@@ -454,7 +454,7 @@ document.querySelectorAll('.tabs [data-t]').forEach(b => b.onclick = () => {
 });
 const sheets = ['148px', '46vh', 'calc(100% - 24px)'];
 let sheet = 1;
-function setSheet(i){ sheet = i; document.documentElement.style.setProperty('--sheet', sheets[i]); $('handle').setAttribute('aria-label', ['Show the list', 'Expand the list', 'Collapse the list'][i]); setTimeout(() => map.invalidateSize(), 320); }
+function setSheet(i){ sheet = i; document.documentElement.style.setProperty('--sheet', sheets[i]); $('handle').setAttribute('aria-label', ['Afficher la liste', 'Agrandir la liste', 'Réduire la liste'][i]); setTimeout(() => map.invalidateSize(), 320); }
 $('handle').onclick = () => setSheet((sheet + 1) % 3);
 let y0 = null;
 $('handle').addEventListener('touchstart', e => y0 = e.touches[0].clientY, {passive:true});
@@ -474,15 +474,15 @@ let sT;
 async function search(){
   const q = $('q').value.trim(), box = $('results');
   if (q.length < 2){ box.hidden = true; return; }
-  box.hidden = false; box.innerHTML = '<button class="lab mut" disabled>Searching</button>';
+  box.hidden = false; box.innerHTML = '<button class="lab mut" disabled>Recherche</button>';
   const [caves, places] = await Promise.all([
     api('/advanced-search', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({query:q, entity:'entrances', size:12})}).then(r => r.results || []).catch(() => []),
     fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => [])
   ]);
   if ($('q').value.trim() !== q) return;
-  box.innerHTML = caves.map(c => `<button data-id="${esc(c.id)}" data-ll="${+c.latitude},${+c.longitude}"><b>${esc(c.name)}</b><span class="lab">Cave · ${esc(c.city || '')}${c.cave?.depth ? ' · −' + fmt(c.cave.depth) + ' m' : ''}${c.cave?.length ? ' · ' + fmt(c.cave.length) + ' m long' : ''}</span></button>`).join('')
-    + places.map(p => `<button data-ll="${+p.lat},${+p.lon}"><b>${esc(p.display_name.split(',').slice(0, 2).join(','))}</b><span class="lab">Place · ${esc(p.display_name.split(',').slice(2, 4).join(','))}</span></button>`).join('')
-    || '<button class="lab mut" disabled>Nothing found</button>';
+  box.innerHTML = caves.map(c => `<button data-id="${esc(c.id)}" data-ll="${+c.latitude},${+c.longitude}"><b>${esc(c.name)}</b><span class="lab">Grotte · ${esc(c.city || '')}${c.cave?.depth ? ' · −' + fmt(c.cave.depth) + ' m' : ''}${c.cave?.length ? ' · ' + fmt(c.cave.length) + ' m de long' : ''}</span></button>`).join('')
+    + places.map(p => `<button data-ll="${+p.lat},${+p.lon}"><b>${esc(p.display_name.split(',').slice(0, 2).join(','))}</b><span class="lab">Lieu · ${esc(p.display_name.split(',').slice(2, 4).join(','))}</span></button>`).join('')
+    || '<button class="lab mut" disabled>Aucun résultat</button>';
 }
 $('q').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(search, 400); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter'){ clearTimeout(sT); search(); } if (e.key === 'Escape') $('results').hidden = true; });
@@ -508,10 +508,10 @@ function onPos(p){
   if ($('sort').value === 'me') render();
 }
 function locate(fly){
-  if (!navigator.geolocation){ $('hudCount').textContent = 'Location not supported'; return; }
+  if (!navigator.geolocation){ $('hudCount').textContent = 'Localisation non disponible'; return; }
   follow = fly;
   if (me && fly){ follow = false; closeDet(); map.flyTo([me.lat, me.lng], Math.max(map.getZoom(), 12), {duration:.6}); }
-  if (watch == null) watch = navigator.geolocation.watchPosition(onPos, e => { $('hudCount').textContent = e.code === 1 ? 'Location blocked. Allow it in Settings' : 'Position unavailable'; watch = null; }, {enableHighAccuracy:true, maximumAge:15000});
+  if (watch == null) watch = navigator.geolocation.watchPosition(onPos, e => { $('hudCount').textContent = e.code === 1 ? 'Localisation bloquée. Autorise-la dans Réglages' : 'Position indisponible'; watch = null; }, {enableHighAccuracy:true, maximumAge:15000});
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);

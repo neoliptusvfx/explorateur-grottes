@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0c">
-<title>Cave Index</title>
-<meta name="description" content="Map and detailed sheets of caves worldwide, from Grottocenter open data.">
+<title>Index Grottes</title>
+<meta name="description" content="Carte et fiches détaillées des grottes du monde entier, à partir des données ouvertes de Grottocenter.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Big+Shoulders+Stencil:wght@900&family=Inter+Tight:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -19,76 +19,76 @@
 </defs></svg>
 
 <header class="top">
-  <div class="brand">Cave Index<small>Grottocenter data</small></div>
-  <nav class="mode" aria-label="Section"><a href="./" aria-current="page">Caves</a><a href="urbex.html">Urbex</a></nav>
+  <div class="brand">Index Grottes<small>Données Grottocenter</small></div>
+  <nav class="mode" aria-label="Section"><a href="./" aria-current="page">Grottes</a><a href="urbex.html">Urbex</a></nav>
   <div class="search">
-    <input id="q" type="search" placeholder="Cave or place" autocomplete="off" aria-label="Search a cave or a place">
+    <input id="q" type="search" placeholder="Grotte ou lieu" autocomplete="off" aria-label="Chercher une grotte ou un lieu">
     <div id="results" hidden></div>
   </div>
-  <button class="tbtn" id="me" title="Go to my position">◎<span class="long"> Near me</span></button>
-  <button class="tbtn" id="rand" title="Open a random cave">?<span class="long"> Random</span></button>
+  <button class="tbtn" id="me" title="Aller à ma position">◎<span class="long"> Autour de moi</span></button>
+  <button class="tbtn" id="rand" title="Ouvrir une grotte au hasard">?<span class="long"> Au hasard</span></button>
 </header>
 
 <div class="app">
   <aside class="panel" id="panel">
-    <button class="handle lab" id="handle" aria-label="Resize the list"></button>
+    <button class="handle lab" id="handle" aria-label="Redimensionner la liste"></button>
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-t="list"><i>01</i>Explore</button>
+      <button role="tab" aria-selected="true" data-t="list"><i>01</i>Explorer</button>
       <button role="tab" aria-selected="false" data-t="photo"><i>02</i>Photos</button>
-      <button role="tab" aria-selected="false" data-t="fav"><i>03</i>Saved <span id="favN"></span></button>
-      <button class="help" id="helpBtn" aria-label="How it works">?</button>
+      <button role="tab" aria-selected="false" data-t="fav"><i>03</i>Enregistrés <span id="favN"></span></button>
+      <button class="help" id="helpBtn" aria-label="Mode d’emploi">?</button>
     </div>
 
     <section class="pane" id="p-list">
       <div class="ctl">
         <div class="chips" id="presets">
-          <button class="chip" data-p="all" aria-pressed="true">All</button>
-          <button class="chip" data-p="deep" aria-pressed="false">Deep 300 m+</button>
-          <button class="chip" data-p="long" aria-pressed="false">Long 5 km+</button>
-          <button class="chip" data-p="rated" aria-pressed="false">Rated</button>
-          <button class="chip" data-p="net" aria-pressed="false">1 per network</button>
+          <button class="chip" data-p="all" aria-pressed="true">Toutes</button>
+          <button class="chip" data-p="deep" aria-pressed="false">Profondes 300 m+</button>
+          <button class="chip" data-p="long" aria-pressed="false">Longues 5 km+</button>
+          <button class="chip" data-p="rated" aria-pressed="false">Les mieux notées</button>
+          <button class="chip" data-p="net" aria-pressed="false">1 par réseau</button>
         </div>
         <div class="row2">
-          <label class="lab mut">Sort
+          <label class="lab mut">Tri
             <select class="sel" id="sort">
-              <option value="depth">Depth</option>
-              <option value="length">Length</option>
-              <option value="aestheticism">Rating</option>
-              <option value="dataQuality">Best sheets</option>
-              <option value="me" id="meOpt" disabled>Closest to me</option>
-              <option value="dist">Closest to map center</option>
-              <option value="name">Name</option>
+              <option value="depth">Profondeur</option>
+              <option value="length">Développement</option>
+              <option value="aestheticism">Note</option>
+              <option value="dataQuality">Fiches les plus complètes</option>
+              <option value="me" id="meOpt" disabled>Les plus proches de moi</option>
+              <option value="dist">Les plus proches du centre</option>
+              <option value="name">Nom</option>
             </select>
           </label>
-          <button class="chip" id="advBtn" aria-expanded="false">Filters <span id="advN"></span></button>
+          <button class="chip" id="advBtn" aria-expanded="false">Filtres <span id="advN"></span></button>
         </div>
         <div class="adv" id="adv" hidden>
-          <label>Min depth (m)<input id="fDepth" type="number" min="0" step="10" inputmode="numeric" placeholder="0"></label>
-          <label>Min length (m)<input id="fLen" type="number" min="0" step="50" inputmode="numeric" placeholder="0"></label>
-          <label>Min rating /10<input id="fAe" type="number" min="0" max="10" inputmode="numeric" placeholder="0"></label>
-          <label>Min sheet quality<input id="fDq" type="number" min="0" max="100" step="5" inputmode="numeric" placeholder="0"></label>
-          <label style="grid-column:span 2">Text<input id="fTxt" type="text" placeholder="Name, town, network"></label>
-          <label class="ck"><input type="checkbox" id="fNet"> One entrance per network</label>
-          <label class="ck"><input type="checkbox" id="fHide"> Hide caves I have done</label>
-          <button class="chip" id="reset" style="grid-column:span 2">Reset filters</button>
+          <label>Profondeur min. (m)<input id="fDepth" type="number" min="0" step="10" inputmode="numeric" placeholder="0"></label>
+          <label>Développement min. (m)<input id="fLen" type="number" min="0" step="50" inputmode="numeric" placeholder="0"></label>
+          <label>Note min. /10<input id="fAe" type="number" min="0" max="10" inputmode="numeric" placeholder="0"></label>
+          <label>Qualité de fiche min.<input id="fDq" type="number" min="0" max="100" step="5" inputmode="numeric" placeholder="0"></label>
+          <label style="grid-column:span 2">Texte<input id="fTxt" type="text" placeholder="Nom, commune, réseau"></label>
+          <label class="ck"><input type="checkbox" id="fNet"> Une entrée par réseau</label>
+          <label class="ck"><input type="checkbox" id="fHide"> Masquer les grottes déjà faites</label>
+          <button class="chip" id="reset" style="grid-column:span 2">Réinitialiser les filtres</button>
         </div>
       </div>
-      <div class="count lab"><span id="stat">Move the map</span><span class="mut" id="rate"></span></div>
+      <div class="count lab"><span id="stat">Déplace la carte</span><span class="mut" id="rate"></span></div>
       <div class="list" id="list"></div>
     </section>
 
     <section class="pane" id="p-photo" hidden>
       <div class="ph">
-        <h2>Grottocenter photos</h2>
-        <p class="soft" style="margin:0">Photos of the caves in view, best documented first. 30 caves per load.</p>
-        <button class="nl-btn nl-btn--main nl-btn--block" id="gcMore"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Load photos</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <h2>Photos Grottocenter</h2>
+        <p class="soft" style="margin:0">Photos des grottes visibles, les mieux documentées d’abord. 30 grottes par chargement.</p>
+        <button class="nl-btn nl-btn--main nl-btn--block" id="gcMore"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Charger les photos</span><span class="nl-btn__ar"><i>→</i></span></button>
         <div class="lab mut" id="gcInfo"></div>
       </div>
       <div class="gal" id="gcGal"></div>
       <div class="ph">
         <h2>Wikimedia Commons</h2>
-        <p class="soft" style="margin:0">Geotagged cave photos around the map center.</p>
-        <button class="nl-btn nl-btn--block" id="cmLoad"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Search Commons</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <p class="soft" style="margin:0">Photos de grottes géolocalisées autour du centre de la carte.</p>
+        <button class="nl-btn nl-btn--block" id="cmLoad"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Chercher sur Commons</span><span class="nl-btn__ar"><i>→</i></span></button>
         <div class="lab mut" id="cmInfo"></div>
       </div>
       <div class="gal" id="cmGal"></div>
@@ -97,48 +97,48 @@
     <section class="pane" id="p-fav" hidden>
       <div class="ctl">
         <div class="chips" id="favFilter">
-          <button class="chip" data-f="all" aria-pressed="true">All</button>
-          <button class="chip" data-f="todo" aria-pressed="false">To do</button>
-          <button class="chip" data-f="done" aria-pressed="false">Done</button>
+          <button class="chip" data-f="all" aria-pressed="true">Toutes</button>
+          <button class="chip" data-f="todo" aria-pressed="false">À faire</button>
+          <button class="chip" data-f="done" aria-pressed="false">Faites</button>
         </div>
-        <button class="nl-btn nl-btn--block" id="gpxAll"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Export GPX</span><span class="nl-btn__ar"><i>→</i></span></button>
-        <div class="links" style="margin:0"><button id="jsonCopy">Copy backup</button><button id="jsonLoad">Restore backup</button></div>
-        <textarea id="jsonBox" rows="3" placeholder="Paste a backup, then press Restore again" hidden style="width:100%;background:var(--card);border:1px solid var(--line-c);color:var(--ink);padding:8px;font:14px var(--mono)"></textarea>
+        <button class="nl-btn nl-btn--block" id="gpxAll"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Exporter en GPX</span><span class="nl-btn__ar"><i>→</i></span></button>
+        <div class="links" style="margin:0"><button id="jsonCopy">Copier la sauvegarde</button><button id="jsonLoad">Restaurer une sauvegarde</button></div>
+        <textarea id="jsonBox" rows="3" placeholder="Colle une sauvegarde, puis appuie à nouveau sur Restaurer" hidden style="width:100%;background:var(--card);border:1px solid var(--line-c);color:var(--ink);padding:8px;font:14px var(--mono)"></textarea>
       </div>
       <div class="list" id="favList"></div>
     </section>
   </aside>
 
   <div id="map">
-    <div class="hud tl"><div class="hudbox lab" id="hudCount">Loading</div></div>
-    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:8px;height:8px"></i>&lt;100 m</span><span><i style="width:12px;height:12px"></i>&lt;700 m</span><span><i style="width:16px;height:16px"></i>700 m+</span><span><i class="me" style="width:12px;height:12px"></i>You</span></div></div>
-    <div id="zoomMsg" hidden><b>Zoom in</b><span class="lab mut">Caves load at region scale</span></div>
+    <div class="hud tl"><div class="hudbox lab" id="hudCount">Chargement</div></div>
+    <div class="hud bl"><div class="hudbox lab legend"><span><i style="width:8px;height:8px"></i>&lt;100 m</span><span><i style="width:12px;height:12px"></i>&lt;700 m</span><span><i style="width:16px;height:16px"></i>700 m+</span><span><i class="me" style="width:12px;height:12px"></i>Toi</span></div></div>
+    <div id="zoomMsg" hidden><b>Zoome</b><span class="lab mut">Les grottes se chargent à l’échelle d’une région</span></div>
   </div>
 </div>
 
-<article id="det" aria-label="Cave sheet"></article>
+<article id="det" aria-label="Fiche de la grotte"></article>
 
 <div id="lb" role="dialog" aria-modal="true" aria-label="Photo">
-  <div class="lbt"><span class="lab mut" id="lbN"></span><button class="lab" id="lbClose">Close ✕</button></div>
+  <div class="lbt"><span class="lab mut" id="lbN"></span><button class="lab" id="lbClose">Fermer ✕</button></div>
   <div class="stage"><img id="lbImg" alt=""></div>
-  <div class="lbn"><button class="lab" id="lbPrev">← Prev</button><div class="cap" id="lbCap"></div><button class="lab" id="lbNext">Next →</button></div>
+  <div class="lbn"><button class="lab" id="lbPrev">← Préc.</button><div class="cap" id="lbCap"></div><button class="lab" id="lbNext">Suiv. →</button></div>
 </div>
 
 <div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT">
   <div class="box">
-    <div class="bt"><span class="lab" id="helpT">How it works</span><button class="lab" id="helpX">Close ✕</button></div>
+    <div class="bt"><span class="lab" id="helpT">Mode d’emploi</span><button class="lab" id="helpX">Fermer ✕</button></div>
     <ol>
-      <li><span class="st">01</span><div><b>Find</b><p>Move the map or search a cave or a place. Every dot is a cave entrance. The bigger and brighter, the deeper.</p></div></li>
-      <li><span class="st">02</span><div><b>Filter</b><p>Use the shortcuts (deep, long, rated) or open Filters. Sort the list by depth, rating or distance.</p></div></li>
-      <li><span class="st">03</span><div><b>Read</b><p>Tap a cave: key numbers, hazards, access, rigging, logs with walk and underground times, photos and topos.</p></div></li>
-      <li><span class="st">04</span><div><b>Save</b><p>Mark caves To do or Done, add a note, export them as GPX for your phone or GPS.</p></div></li>
+      <li><span class="st">01</span><div><b>Trouver</b><p>Déplace la carte ou cherche une grotte ou un lieu. Chaque point est une entrée de grotte. Plus il est gros et clair, plus elle est profonde.</p></div></li>
+      <li><span class="st">02</span><div><b>Filtrer</b><p>Utilise les raccourcis (profondes, longues, mieux notées) ou ouvre Filtres. Trie la liste par profondeur, note ou distance.</p></div></li>
+      <li><span class="st">03</span><div><b>Lire</b><p>Touche une grotte : chiffres clés, dangers, accès, équipement, comptes rendus avec temps de marche et sous terre, photos et topos.</p></div></li>
+      <li><span class="st">04</span><div><b>Enregistrer</b><p>Marque les grottes À faire ou Faites, ajoute une note, exporte-les en GPX pour ton téléphone ou ton GPS.</p></div></li>
     </ol>
-    <p class="fine">Data: Grottocenter (ODbL, CC BY-SA) and Wikimedia Commons, live. Grottocenter allows about 200 sheet requests per 10 minutes. Saved caves stay in this browser. Caving is dangerous: check sheets and weather, go with experienced people.</p>
-    <div class="go"><button class="nl-btn nl-btn--main nl-btn--block" id="helpGo"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Start exploring</span><span class="nl-btn__ar"><i>→</i></span></button></div>
+    <p class="fine">Données : Grottocenter (ODbL, CC BY-SA) et Wikimedia Commons, en direct. Grottocenter autorise environ 200 fiches toutes les 10 minutes. Les grottes enregistrées restent dans ce navigateur. La spéléo est dangereuse : vérifie les fiches et la météo, pars avec des gens expérimentés.</p>
+    <div class="go"><button class="nl-btn nl-btn--main nl-btn--block" id="helpGo"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Commencer</span><span class="nl-btn__ar"><i>→</i></span></button></div>
   </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
