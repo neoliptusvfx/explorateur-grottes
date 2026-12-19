@@ -151,7 +151,15 @@ async function load(){
     else if (!all.has(w.id)) all.set(w.id, w);
   });
   const wdP = wikidataBox(q).then(l => { addWd(l); render(); return l; });
-  const [osm, wd] = await Promise.allSettled([overpass(q, ctrl.signal), wdP]);
+  // OSM answers are slow (20-40 s): keep the last areas for 7 days in this browser
+  const cache = store.get('ux-osm', []).filter(c => Date.now() - c.t < 7 * 864e5);
+  const hitC = cache.find(c => L.latLngBounds(c.b).contains(b));
+  const osmP = hitC ? Promise.resolve(hitC.e) : overpass(q, ctrl.signal).then(e => {
+    const slim = e.map(x => ({type:x.type, id:x.id, lat:x.lat ?? x.center?.lat, lon:x.lon ?? x.center?.lon, tags:x.tags}));
+    for (let keep = 6; keep > 0; keep--){ const next = [{t:Date.now(), b:[[q.getSouth(), q.getWest()], [q.getNorth(), q.getEast()]], e:slim}, ...cache].slice(0, keep);
+      try{ localStorage.setItem('ux-osm', JSON.stringify(next)); break; }catch(err){} }
+    return slim; });
+  const [osm, wd] = await Promise.allSettled([osmP, wdP]);
   clearInterval(tick);
   if (osm.reason?.name === 'AbortError') return;
   loading = false;
@@ -159,7 +167,7 @@ async function load(){
     all.set(o.id, {...all.get(o.id), ...o});
     if (o.qid && all.has(o.qid)){ const w = all.get(o.qid); all.delete(o.qid); all.set(o.id, {...all.get(o.id), file: o.file || w.file, ccat: w.ccat, wp: o.wp || w.wp, type: w.type, start: w.start, end: w.end, name: o.name || w.name}); }
   });
-  if (osm.status === 'fulfilled') loaded = q;
+  if (osm.status === 'fulfilled') loaded = hitC ? L.latLngBounds(hitC.b) : q;
   render();
   if (osm.status === 'rejected') $('hudCount').textContent = 'OpenStreetMap busy. Move the map to retry';
 }
