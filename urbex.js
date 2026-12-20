@@ -24,12 +24,13 @@ const base = {
   'Satellite': L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'© Esri'}), L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:19})]),
   'IGN nuit': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
 };
-const view = store.get(M.k + 'view', {c:[45.19, 5.72], z:13});
+const view = window.sharedView || store.get(M.k + 'view', {c:[45.19, 5.72], z:13});
 const layerName = store.get(M.k + 'layer2', 'Satellite');
 const coarse = matchMedia('(pointer:coarse)').matches;
 const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Satellite']]});
 const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
 setMode(base[layerName] || base['Satellite']);
+linkView(map);
 map.on('baselayerchange', e => { setMode(e.layer); store.set(M.k + 'layer2', e.name); });
 L.control.layers(base, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
@@ -621,7 +622,7 @@ function locate(fly){
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);
-locate(true); // show my position and center on it at start
+locate(!window.sharedView); // center on me at start, unless coming from another tab
 
 window.urbexIndex = {open: openDet, all};
 renderFav();

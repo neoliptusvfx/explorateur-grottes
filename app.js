@@ -37,12 +37,13 @@ const base = {
   'Topo nuit': L.tileLayer(topoUrl, {maxZoom:17, attribution:'© OpenStreetMap, SRTM, OpenTopoMap', mode:'night'}),
   'IGN nuit': L.tileLayer(ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'), {maxZoom:19, attribution:'© IGN', mode:'night'}),
 };
-const view = store.get('gc-view', {c:[45.38,5.82], z:11});
+const view = window.sharedView || store.get('gc-view', {c:[45.38,5.82], z:11});
 const layerName = store.get('gc-layer3', 'Satellite');
 const coarse = matchMedia('(pointer:coarse)').matches;
 const map = L.map('map', {renderer:L.canvas({padding:.5, tolerance: coarse ? 14 : 5}), center:view.c, zoom:view.z, zoomControl:!mobile(), tap:false, layers:[base[layerName] || base['Satellite']]});
 const setMode = l => { const el = $('map'); el.classList.remove('night','mono'); if (l.options.mode) el.classList.add(l.options.mode); };
 setMode(base[layerName] || base['Satellite']);
+linkView(map);
 map.on('baselayerchange', e => { setMode(e.layer); store.set('gc-layer3', e.name); });
 L.control.layers(base, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
@@ -583,7 +584,7 @@ function locate(fly){
   store.set('gc-loc', 1);
 }
 $('me').onclick = () => locate(true);
-locate(!new URLSearchParams(location.search).get('cave')); // show my position and center on it at start
+locate(!window.sharedView && !new URLSearchParams(location.search).get('cave')); // center on me at start, unless coming from another tab or a deep link
 
 window.caveIndex = {open: openDet};
 const deep = +new URLSearchParams(location.search).get('cave'); if (deep) setTimeout(() => openDet(deep, true), 300);

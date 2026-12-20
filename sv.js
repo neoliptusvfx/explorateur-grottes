@@ -197,3 +197,17 @@ window.refreshControl = function(map, fn){
     return b; }});
   new C().addTo(map);
 };
+
+// Keep the same map view when switching tabs (Tout / Grottes / Urbex / Mines)
+window.sharedView = (() => {
+  const m = location.hash.match(/^#@(-?[\d.]+),(-?[\d.]+),(\d+)/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return {c:[+m[1], +m[2]], z:+m[3]};
+})();
+window.linkView = map => {
+  document.querySelectorAll('nav.mode a').forEach(a => a.addEventListener('click', () => {
+    const c = map.getCenter();
+    a.href = a.getAttribute('href').split('#')[0] + '#@' + c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + ',' + map.getZoom();
+  }));
+};

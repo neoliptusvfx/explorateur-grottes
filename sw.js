@@ -1,5 +1,5 @@
 /* Offline: app files network-first, libraries and fonts cache-first, map tiles cache-first (last ~3000 kept) */
-const V = 'spots-v1', TILES = 'spots-tiles-v1';
+const V = 'spots-v2', TILES = 'spots-tiles-v1';
 const SHELL = ['./', 'index.html', 'spots.html', 'urbex.html', 'mines.html', 'style.css', 'app.js', 'urbex.js', 'sv.js', 'manifest.webmanifest', 'assets/plastic.jpg', 'assets/plastic-inv.jpg', 'assets/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== TILES).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
