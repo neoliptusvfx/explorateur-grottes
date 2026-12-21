@@ -132,24 +132,28 @@ const row = (e, i) => `<button class="it" data-id="${e.id}">
   <span class="m">${esc(e.city || '')}${e.caveName && e.caveName !== e.name ? ' · ' + esc(e.caveName) : ''}${e.aestheticism ? ' · ' + e.aestheticism + '/10' : ''}</span></span>
   <span class="d">${e.depth ? '−' + fmt(e.depth) + ' m' : '–'}<small>${e.fromMe != null && me ? (e.fromMe < 10 ? e.fromMe.toFixed(1) : Math.round(e.fromMe)) + ' km' : e.length ? fmt(e.length) + ' m de long' : ''}</small></span></button>`;
 
+const mk = new Map();
+let listKey = '';
 function render(){
   const rows = filtered();
-  layer.clearLayers();
-  const ord = [...rows].sort((a, b) => (a.id === current) - (b.id === current) || (a.depth || 0) - (b.depth || 0));
-  ord.forEach(e => {
-    const f = favs[e.id], sel = current === e.id;
-    const m = L.circleMarker([e.latitude, e.longitude], sel ? {radius: radius(e.depth) + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
-      : f ? {radius: radius(e.depth) + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
-      : {radius: radius(e.depth), color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity:.55 + alpha(e.depth) * .4});
+  syncMarkers(layer, mk, [...rows].sort((a, b) => (a.depth || 0) - (b.depth || 0)).map(e => {
+    const f = !!favs[e.id], sel = current === e.id, r = radius(e.depth);
+    const opts = sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
+      : f ? {radius: r + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
+      : {radius: r, color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity:.55 + alpha(e.depth) * .4};
+    return {id: e.id, key: sel ? 's' : f ? 'f' : '', top: sel || f, opts, e};
+  }), it => {
+    const e = it.e, m = L.circleMarker([e.latitude, e.longitude], it.opts);
     if (!coarse) m.bindTooltip(() => (imgCache[e.id] ? `<img src="${esc(imgCache[e.id].m)}" alt="">` : '') + `${esc(e.name)}<br><small>${e.depth ? '−' + fmt(e.depth) + ' M' : ''}${e.length ? ' · ' + fmt(e.length) + ' M DE LONG' : ''}</small>`, {direction:'top', offset:[0, -6]});
     m.on('click', () => openDet(e.id));
-    m.addTo(layer);
+    return m;
   });
   const n = fmt(rows.length);
   $('stat').textContent = `${n} grottes`;
   $('hudCount').textContent = `${n} entrées visibles`;
-  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(row).join('') + (rows.length > 300 ? '<p class="empty lab">300 premières affichées. Zoome ou filtre.</p>' : '')
-    : '<p class="empty">Aucune grotte ici. Déplace la carte ou assouplis les filtres.</p>';
+  const top = rows.slice(0, 300), k = top.map(e => e.id + (favs[e.id]?.status || '') + (imgCache[e.id] ? 'p' : '') + (e.fromMe != null ? Math.round(e.fromMe * 10) : '')).join() + rows.length;
+  if (k !== listKey){ listKey = k; $('list').innerHTML = rows.length ? top.map(row).join('') + (rows.length > 300 ? '<p class="empty lab">300 premières affichées. Zoome ou filtre.</p>' : '')
+    : '<p class="empty">Aucune grotte ici. Déplace la carte ou assouplis les filtres.</p>'; }
 }
 $('list').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(+r.dataset.id, true); });
 
@@ -169,6 +173,7 @@ const abtn = (href, n, t) => `<a class="nl-btn nl-btn--block" href="${esc(href)}
 async function openDet(id, fly){
   const box = $('det');
   current = id; goLayer.clearLayers(); render();
+  box.scrollTop = 0; // before any DOM change, so it doesn't force a layout
   box.classList.add('on');
   box.innerHTML = `<div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">Chargement de la fiche</span></div>`;
   $('xDet').onclick = closeDet;
@@ -250,7 +255,6 @@ async function openDet(id, fly){
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Matériel, équipe, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
   ${secs.slice(1).map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 2).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
-  box.scrollTop = 0;
   $('xDet').onclick = closeDet;
   $('heroImg')?.addEventListener('error', e => e.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo indisponible ]'})));
   $('fTodo').onclick = () => setFav(d, 'todo');

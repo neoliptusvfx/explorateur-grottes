@@ -290,3 +290,8 @@ button,input,select{font:inherit;color:inherit}
 .rfb:hover{background:var(--ink);color:var(--ground)}
 .rfb.spin{opacity:.6}
 @media (max-width:480px){.rfb span{display:none}}
+/* Fluidity: only lay out and paint what is on screen */
+.list .it{content-visibility:auto;contain-intrinsic-size:auto 73px}
+.list{contain:content}
+#det{contain:layout paint style}
+#det .sec{content-visibility:auto;contain-intrinsic-size:auto 400px}

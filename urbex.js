@@ -285,23 +285,30 @@ const row = (e, i) => `<button class="it" data-id="${esc(e.id)}">
   <span class="m">${esc([catName(e.cat), e.status, e.tags?.start_date || e.start].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(' · '))}${e.wp ? ' · Wikipédia' : ''}</span></span>
   <span class="d">${me && e.fromMe != null ? kmTxt(e.fromMe) : ''}<small>${me ? 'de toi' : ''}</small></span></button>`;
 
+const mk = new Map();
+let listKey = '';
+const SPC = Object.fromEntries(SP.map(c => [c[0], c[2]]));
 function render(){
   const rows = filtered();
-  layer.clearLayers();
-  [...rows].sort((a, b) => (a.id === current) - (b.id === current) || score(a) - score(b)).forEach(e => {
-    const f = favs[e.id], sel = current === e.id, big = !!(pic(e) || e.wp), r = big ? 8 : 5;
-    const m = SPOTS ? L.marker([e.lat, e.lng], {icon: L.divIcon({className: 'qmk' + (sel ? ' sel' : f ? ' sv' : big ? ' big' : ''), html: (SP.find(c => c[0] === e.cat) || [, , '··'])[2], iconSize: [24, 18]}), zIndexOffset: sel ? 1000 : 0}) : L.circleMarker([e.lat, e.lng], sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
+  syncMarkers(layer, mk, [...rows].sort((a, b) => score(a) - score(b)).map(e => {
+    const f = !!favs[e.id], sel = current === e.id, big = !!(pic(e) || e.wp), r = big ? 8 : 5;
+    const opts = SPOTS ? (sel ? {bg:'#ff2a2a', fg:'#050506', bd:'#050506', bw:2, s:1.25, radius:15} : f ? {bg:'#ececee', fg:'#050506', bd:'#ececee', bw:1, s:1, radius:12} : {bg: big ? '#1c1c20' : '#050506', fg:'#ececee', bd:'#ececee', bw: big ? 2 : 1, s:1, radius:12})
+      : sel ? {radius: r + 4, color:'#050506', weight:3, fillColor:'#ff2a2a', fillOpacity:1}
       : f ? {radius: r + 1, color:'#050506', weight:2, fillColor:'#ececee', fillOpacity:1}
-      : {radius: r, color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity: big ? .95 : .6});
+      : {radius: r, color:'#ececee', weight:1.5, fillColor:'#050506', fillOpacity: big ? .95 : .6};
+    return {id: e.id, key: (sel ? 's' : f ? 'f' : '') + r, top: sel || f, opts, e};
+  }), it => {
+    const e = it.e, m = SPOTS ? new L.CodeMarker([e.lat, e.lng], {...it.opts, code: SPC[e.cat] || '··'}) : L.circleMarker([e.lat, e.lng], it.opts);
     if (!coarse) m.bindTooltip(() => (pic(e) ? `<img src="${esc(pic(e))}" alt="">` : '') + `${esc(label(e))}<br><small>${esc(catName(e.cat).toUpperCase())}${e.status ? ' · ' + esc(e.status.toUpperCase()) : ''}</small>`, {direction:'top', offset:[0, -6]});
     m.on('click', () => openDet(e.id));
-    m.addTo(layer);
+    return m;
   });
   const n = rows.length.toLocaleString('fr-FR');
   $('stat').textContent = `${n} sites`;
   if (!loading) $('hudCount').textContent = `${n} sites visibles`;
-  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(row).join('') + (rows.length > 300 ? '<p class="empty lab">300 premiers affichés. Zoome ou filtre.</p>' : '')
-    : `<p class="empty">${loading ? 'Chargement des sites.' : 'Aucun site ici. Déplace la carte, choisis un autre type, ou décoche Sites nommés uniquement dans Filtres.'}</p>`;
+  const top = rows.slice(0, 300), k = top.map(e => e.id + (favs[e.id]?.status || '') + (pic(e) ? 'p' : '') + (e.fromMe != null ? Math.round(e.fromMe * 10) : '')).join() + rows.length + loading;
+  if (k !== listKey){ listKey = k; $('list').innerHTML = rows.length ? top.map(row).join('') + (rows.length > 300 ? '<p class="empty lab">300 premiers affichés. Zoome ou filtre.</p>' : '')
+    : `<p class="empty">${loading ? 'Chargement des sites.' : 'Aucun site ici. Déplace la carte, choisis un autre type, ou décoche Sites nommés uniquement dans Filtres.'}</p>`; }
   if (!$('p-photo').hidden) drawPhotos();
 }
 $('list').addEventListener('click', e => { const r = e.target.closest('.it'); if (r) openDet(r.dataset.id, true); });
@@ -332,6 +339,7 @@ function openDet(id, fly){
     ['tags', 'Données carto', tagRows.length ? [`<div class="scroll"><table class="rig"><thead><tr><th>Clé</th><th>Valeur</th></tr></thead><tbody>${tagRows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`] : []],
     ['rules', 'Avant d’y aller', [NAT ? `<div class="card"><div class="body">Vérifie la météo et l’accès avant de partir, reste sur les sentiers, ne laisse aucune trace. Les cascades, gorges et rivières changent vite après la pluie : pas de baignade en crue ni sous une chute. Un refuge non gardé se partage et se laisse propre.</div></div>` : MINES || e.cat === 'mine' ? `<div class="card"><div class="body">Une mine abandonnée tue chaque année : puits cachés, effondrements, poches de gaz sans odeur. Beaucoup d’accès sont fermés par arrêté. N’y va jamais seul, avec détecteur de gaz si tu entres, casque, deux éclairages, et préviens quelqu’un de ton heure de retour.</div></div>` : `<div class="card"><div class="body">Un site sur cette carte n’est pas une invitation. La plupart sont des propriétés privées ou gardées. Ne force jamais une entrée, ne prends rien, ne laisse rien, ne partage pas l’emplacement exact des lieux fragiles. Pars accompagné, préviens quelqu’un, prends une frontale, des gants et un masque.</div></div>`]],
   ].filter(s => s[2].length);
+  box.scrollTop = 0; // before any DOM change, so it doesn't force a layout
   box.classList.add('on');
   box.innerHTML = `
   <div class="dbar"><button class="lab" id="xDet">← Carte</button><span class="lab mut">${esc(e.osm ? 'OSM ' + e.osm : e.qid || (e.brgm ? 'BRGM ' + e.brgm : ''))}</span><span class="lab ${f ? '' : 'mut'}">${f ? (f.status === 'done' ? '✓ Fait' : '+ À faire') : ''}</span></div>
@@ -371,7 +379,6 @@ function openDet(id, fly){
   ${f ? `<div class="note"><label class="lab mut" for="note">Ma note</label><textarea id="note" placeholder="Accès, état, date prévue">${esc(f.note || '')}</textarea></div>` : ''}
   ${secs.map((s, i) => `<section class="sec" id="s-${s[0]}"><h2><span class="lab">${String(i + 2).padStart(2, '0')}</span>${s[1]}</h2>${s[2].join('')}</section>`).join('')}
   <div style="height:96px"></div>`;
-  box.scrollTop = 0;
   $('xDet').onclick = closeDet;
   $('heroImg')?.addEventListener('error', ev => ev.target.replaceWith(Object.assign(document.createElement('span'), {className:'nl-placeholder', textContent:'[ photo indisponible ]'})));
   $('fTodo').onclick = () => setFav(e, 'todo');
@@ -624,7 +631,7 @@ function locate(fly){
 $('me').onclick = () => locate(true);
 locate(!window.sharedView); // center on me at start, unless coming from another tab
 
-window.urbexIndex = {open: openDet, all};
+window.urbexIndex = {open: openDet, all, map};
 renderFav();
 load();
 }

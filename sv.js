@@ -211,3 +211,33 @@ window.linkView = map => {
     a.href = a.getAttribute('href').split('#')[0] + '#@' + c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + ',' + map.getZoom();
   }));
 };
+
+// ---------- Fast markers: everything on one canvas, updated in place ----------
+// Spot marker = small labelled plate drawn on the canvas (was one DOM element per spot)
+L.CodeMarker = L.CircleMarker.extend({
+  options: {radius: 12, code: '··', bg: '#050506', fg: '#ececee', bd: '#ececee', bw: 1, s: 1},
+  _updatePath(){
+    const R = this._renderer; if (!R._drawing || this._empty()) return;
+    const c = R._ctx, p = this._point, o = this.options, w = 24 * o.s, h = 18 * o.s;
+    c.fillStyle = o.bg; c.fillRect(p.x - w / 2, p.y - h / 2, w, h);
+    c.lineWidth = o.bw; c.strokeStyle = o.bd; c.strokeRect(p.x - w / 2 + o.bw / 2, p.y - h / 2 + o.bw / 2, w - o.bw, h - o.bw);
+    c.fillStyle = o.fg; c.font = `700 ${Math.round(10 * o.s)}px "JetBrains Mono", ui-monospace, monospace`;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(o.code, p.x, p.y + .5);
+  }
+});
+// Diff the visible items against what is drawn: add new ones, restyle changed ones, drop the rest
+window.syncMarkers = (layer, cache, items, make) => {
+  const seen = new Set(), front = [];
+  for (const it of items){
+    seen.add(it.id);
+    const c = cache.get(it.id);
+    if (!c){ const m = make(it); layer.addLayer(m); cache.set(it.id, {m, key: it.key}); if (it.top) front.push(m); }
+    else if (c.key !== it.key){ if (it.opts.radius) c.m.setRadius(it.opts.radius); c.m.setStyle(it.opts); c.key = it.key; if (it.top) front.push(c.m); }
+  }
+  for (const [id, c] of cache) if (!seen.has(id)){ layer.removeLayer(c.m); cache.delete(id); }
+  front.forEach(m => m.bringToFront());
+};
+// Run fn at most once per frame
+window.perFrame = fn => { let q = false; return () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; fn(); }); }; };
+// Smoother pan/zoom: keep more tiles around, don't fetch tiles mid-zoom
+L.TileLayer.mergeOptions({keepBuffer: 4, updateWhenZooming: false});
