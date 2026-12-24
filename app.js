@@ -210,8 +210,9 @@ async function openDet(id, fly){
     <div class="start" id="goStart"></div>
     <div class="acts2 goacts">
       <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Itinéraire</span><span class="nl-btn__ar"><i>→</i></span></a>
-      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
-      <button class="nl-btn nl-btn--block" id="deepBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">03</span><span class="nl-btn__t">Recherche approfondie</span><span class="nl-btn__ar"><i>→</i></span></button>
+      ${coarse ? '<button class="nl-btn nl-btn--block" id="aimBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Viser avec la caméra</span><span class="nl-btn__ar"><i>→</i></span></button>' : ''}
+      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(d.latitude, d.longitude)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">${coarse ? '03' : '02'}</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <button class="nl-btn nl-btn--block" id="deepBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">${coarse ? '04' : '03'}</span><span class="nl-btn__t">Recherche approfondie</span><span class="nl-btn__ar"><i>→</i></span></button>
     </div>
     ${trail ? `<p class="lab soft" style="margin:12px 0 0">Marche d’approche : ${esc(time(trail))} d’après les comptes rendus</p>` : ''}
     <h3 class="lab mut gh">Accès à pied</h3>
@@ -266,6 +267,7 @@ async function openDet(id, fly){
   network(d);
   approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: d.latitude, lng: d.longitude, isCurrent: () => current === id, onFound: r => showApproach(d.latitude, d.longitude, r)});
   brgmCheck(d, () => current === id);
+  $('aimBtn')?.addEventListener('click', () => aimCamera({name: niceName(d.name), lat: d.latitude, lng: d.longitude, alt: d.altitude}));
   $('deepBtn').onclick = () => deepSearch($('deepSec'), {name: niceName(d.name), place: [d.city, d.county].filter(Boolean).join(', '), kind: 'la grotte', kw: 'spéléo', lat: d.latitude, lng: d.longitude, caves: true});
   caveWiki(d, () => current === id);
   sheetPhotos(d, files);

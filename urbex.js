@@ -360,8 +360,9 @@ function openDet(id, fly){
     <div class="start" id="goStart"></div>
     <div class="acts2 goacts">
       <a class="nl-btn nl-btn--block nl-btn--main" id="goDrive" href="${geo.drive(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">01</span><span class="nl-btn__t">Itinéraire</span><span class="nl-btn__ar"><i>→</i></span></a>
-      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
-      <button class="nl-btn nl-btn--block" id="deepBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">03</span><span class="nl-btn__t">Recherche approfondie</span><span class="nl-btn__ar"><i>→</i></span></button>
+      ${coarse ? '<button class="nl-btn nl-btn--block" id="aimBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">02</span><span class="nl-btn__t">Viser avec la caméra</span><span class="nl-btn__ar"><i>→</i></span></button>' : ''}
+      <a class="nl-btn nl-btn--block" id="svBtn" href="${geo.sv(e.lat, e.lng)}" target="_blank" rel="noopener"><span class="nl-btn__tx"></span><span class="nl-btn__n">${coarse ? '03' : '02'}</span><span class="nl-btn__t">Street View</span><span class="nl-btn__ar"><i>→</i></span></a>
+      <button class="nl-btn nl-btn--block" id="deepBtn"><span class="nl-btn__tx"></span><span class="nl-btn__n">${coarse ? '04' : '03'}</span><span class="nl-btn__t">Recherche approfondie</span><span class="nl-btn__ar"><i>→</i></span></button>
     </div>
   </section>
   <div id="deepSec"></div>
@@ -389,6 +390,7 @@ function openDet(id, fly){
   box.querySelector('.dnav').addEventListener('click', ev => { const a = ev.target.closest('a'); if (!a) return; ev.preventDefault(); box.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); });
   if (!t['addr:city']) fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${e.lat}&lon=${e.lng}`).then(r => r.json()).then(r => { if (current === id && r.address) $('place').textContent = [r.address.village || r.address.town || r.address.city || r.address.municipality, r.address.county || r.address.state].filter(Boolean).join(' · '); }).catch(() => {});
   sheetInfo(e);
+  $('aimBtn')?.addEventListener('click', () => aimCamera({name: label(e), lat: e.lat, lng: e.lng, alt: +t.ele || null}));
   $('deepBtn').onclick = () => deepSearch($('deepSec'), {name: label(e), place: $('place')?.textContent || '', kind: e.cat === 'cave' ? 'la grotte' : MINES || e.cat === 'mine' ? 'la mine' : SPOTS && !['urbex', 'hut'].includes(e.cat) ? 'le lieu' : 'le lieu abandonné', kw: e.cat === 'cave' ? 'spéléo' : MINES || e.cat === 'mine' ? 'mine' : SPOTS && !['urbex', 'hut'].includes(e.cat) ? 'randonnée' : 'urbex', lat: e.lat, lng: e.lng, caves: e.cat === 'cave'});
   approachUI({box: $('goStart'), driveA: $('goDrive'), svA: $('svBtn'), lat: e.lat, lng: e.lng, isCurrent: () => current === id, onFound: r => showApproach(e.lat, e.lng, r)});
 }

@@ -295,3 +295,25 @@ button,input,select{font:inherit;color:inherit}
 .list{contain:content}
 #det{contain:layout paint style}
 #det .sec{content-visibility:auto;contain-intrinsic-size:auto 400px}
+
+/* Camera aiming view */
+#ar{position:fixed;inset:0;z-index:3000;background:var(--ground);color:var(--ink);overflow:hidden;touch-action:none}
+#ar [hidden]{display:none}
+#ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#ar p{margin:0}
+.ar-top,.ar-bot{position:absolute;left:0;right:0;background:rgba(5,5,6,.82)}
+.ar-top{top:0;display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px 16px;border-bottom:1px solid var(--line-c)}
+.ar-top b{flex:1;min-width:0;font:800 16px/1.2 var(--base);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-top .tbtn{min-height:44px}
+.ar-bot{bottom:0;display:grid;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line-c)}
+.ar-msg{font:600 15px/1.35 var(--base);padding-bottom:8px;border-bottom:1px solid var(--line-c)}
+.ar-row{display:flex;align-items:center;gap:16px}
+.ar-arrow{flex:none;width:64px;height:64px;fill:var(--ink)}
+.ar-dist{display:block;font:800 36px/1 var(--base);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ar-turn{display:block;margin-top:4px;font:600 18px/1.25 var(--base);font-variant-numeric:tabular-nums}
+.ar-mark,.ar-edge{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
+.ar-mark i{position:absolute;left:-28px;top:-28px;width:56px;height:56px;border:3px solid var(--red);outline:1px solid #050506}
+.ar-mark i::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;background:var(--red)}
+.ar-mark span{position:absolute;top:36px;left:0;transform:translateX(-50%);padding:4px 8px;background:var(--ground);white-space:nowrap}
+.ar-edge svg{position:absolute;left:-24px;top:-24px;width:48px;height:48px;fill:var(--red);stroke:#050506;stroke-width:2}
+@media (orientation:landscape) and (max-height:500px){.ar-bot{right:auto;width:320px;border-right:1px solid var(--line-c)}}
